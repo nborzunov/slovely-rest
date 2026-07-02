@@ -1,0 +1,90 @@
+[
+  {
+    "id": "conv-001",
+    "user_message": "Včeraj sem šel v trgovino in kupil mleko.",
+    "level": "beginner",
+    "topic": "everyday",
+    "pronouns": "he",
+    "history": [],
+    "notes": "Simple past, everyday topic"
+  },
+  {
+    "id": "conv-002",
+    "user_message": "Ja, rad bi šel v kino ta vikend.",
+    "level": "intermediate",
+    "topic": "social",
+    "pronouns": "he",
+    "history": [
+      {"role": "assistant", "content": "Kaj imaš v načrtu za ta vikend?"}
+    ]
+  },
+  {
+    "id": "conv-003",
+    "user_message": "Moram iti k zdravniku, ker me boli grlo.",
+    "level": "intermediate",
+    "topic": "health",
+    "pronouns": "she",
+    "history": []
+  },
+  {
+    "id": "conv-004",
+    "user_message": "V Ljubljani.",
+    "level": "advanced",
+    "topic": "everyday",
+    "pronouns": "they",
+    "history": [
+      {"role": "assistant", "content": "Kje si prejšnji teden preživel počitnice?"}
+    ],
+    "notes": "Short contextual reply"
+  },
+  {
+    "id": "conv-005",
+    "user_message": "Najemnik mi še ni vrnil kavcije.",
+    "level": "intermediate",
+    "topic": "housing",
+    "pronouns": "she",
+    "history": []
+  },
+  {
+    "id": "conv-006",
+    "user_message": "Na fakulteti imam jutri izpit iz statistike.",
+    "level": "advanced",
+    "topic": "studies",
+    "pronouns": "they",
+    "history": []
+  },
+  {
+    "id": "conv-007",
+    "user_message": "Rad bi rezerviral mizo za dve osebi ob sedmih.",
+    "level": "intermediate",
+    "topic": "food",
+    "pronouns": "he",
+    "history": [
+      {"role": "assistant", "content": "Ali rada greš v restavracije?"}
+    ]
+  },
+  {
+    "id": "conv-008",
+    "user_message": "Danes sem utrujena, ker sem delala do pozno.",
+    "level": "beginner",
+    "topic": "work",
+    "pronouns": "she",
+    "history": []
+  },
+  {
+    "id": "conv-009",
+    "user_message": "Potrebujem pomoč pri izpolnjevanju obrazca za dovoljenje.",
+    "level": "advanced",
+    "topic": "official",
+    "pronouns": "they",
+    "history": []
+  },
+  {
+    "id": "conv-010",
+    "user_message": "Po službi običajno tečem v parku ali berem.",
+    "level": "native",
+    "topic": "hobbies",
+    "pronouns": "he",
+    "history": []
+  }
+]

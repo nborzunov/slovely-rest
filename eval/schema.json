@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SlovenianTutorEvalItem",
+  "type": "object",
+  "required": ["id", "input", "corrected", "mistakes", "source", "level"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the eval item"
+    },
+    "input": {
+      "type": "string",
+      "description": "Learner Slovenian sentence (may contain errors)"
+    },
+    "corrected": {
+      "type": "string",
+      "description": "Native-speaker corrected version"
+    },
+    "mistakes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["span", "fix", "type", "explanation", "severity"],
+        "properties": {
+          "span": { "type": "string" },
+          "fix": { "type": "string" },
+          "type": {
+            "type": "string",
+            "description": "e.g. case, agreement, word_choice, aspect, calque"
+          },
+          "explanation": { "type": "string" },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "minor"]
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "string",
+      "enum": ["expat", "student", "synthetic"]
+    },
+    "level": {
+      "type": "string",
+      "enum": ["beginner", "intermediate", "advanced", "native"]
+    },
+    "notes": {
+      "type": "string",
+      "description": "Optional reviewer notes"
+    }
+  }
+}

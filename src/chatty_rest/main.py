@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import logging
+
+import uvicorn
+
+from chatty_rest.api.app import create_app
+from chatty_rest.api.deps import AppState
+from chatty_rest.config import Settings
+from chatty_rest.core.access_control import AccessControlService
+from chatty_rest.core.message_service import MessageService
+from chatty_rest.core.runtime_config import RuntimeConfig
+from chatty_rest.core.settings_service import SettingsService
+from chatty_rest.core.store import Store
+from chatty_rest.i18n.translator import Translator
+from chatty_rest.llm.factory import create_provider
+from chatty_rest.stt.factory import create_stt_provider
+from chatty_rest.tts.factory import create_tts_provider
+
+logging.basicConfig(
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    level=logging.INFO,
+)
+logger = logging.getLogger(__name__)
+
+
+def build_state(settings: Settings) -> AppState:
+    store = Store(
+        settings.database_url,
+        history_limit=settings.history_limit,
+        admin_telegram_ids=settings.admin_telegram_ids,
+    )
+    store.seed_config_defaults()
+    store.backfill_users()
+    runtime_config = RuntimeConfig(store, settings)
+    translator = Translator(settings.locales_dir)
+    llm_provider = create_provider(settings, store, runtime_config)
+    stt_provider = create_stt_provider(settings, store, runtime_config)
+    tts_provider = create_tts_provider(settings, store, runtime_config)
+    settings_service = SettingsService(store, translator)
+    message_service = MessageService(
+        settings, store, llm_provider, tts_provider, runtime_config
+    )
+    access_control = AccessControlService(store, runtime_config)
+    return AppState(
+        settings=settings,
+        store=store,
+        runtime_config=runtime_config,
+        settings_service=settings_service,
+        message_service=message_service,
+        access_control=access_control,
+        llm_provider=llm_provider,
+        stt_provider=stt_provider,
+        tts_provider=tts_provider,
+        translator=translator,
+    )
+
+
+def main() -> None:
+    settings = Settings.from_env()
+    state = build_state(settings)
+    app = create_app(state)
+    logger.info("Chatty REST API listening on port %s", settings.port)
+    uvicorn.run(app, host="0.0.0.0", port=settings.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

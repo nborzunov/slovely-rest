@@ -1,0 +1,822 @@
+[
+  {
+    "id": "expat-001",
+    "input": "Včeraj sem šel v trgovina kupit mleko.",
+    "corrected": "Včeraj sem šel v trgovino kupiti mleko.",
+    "mistakes": [
+      {
+        "span": "v trgovina",
+        "fix": "v trgovino",
+        "type": "case",
+        "explanation": "After 'v' meaning direction, use accusative (kam?).",
+        "severity": "critical"
+      },
+      {
+        "span": "kupit",
+        "fix": "kupiti",
+        "type": "verb_form",
+        "explanation": "Use full infinitive form 'kupiti' in standard written Slovenian.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-002",
+    "input": "Imam problem z moj najemnik.",
+    "corrected": "Imam problem z najemnikom.",
+    "mistakes": [
+      {
+        "span": "moj najemnik",
+        "fix": "najemnikom",
+        "type": "case",
+        "explanation": "After 'z' use instrumental case; possessive is redundant here.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-003",
+    "input": "Kje je URSP office?",
+    "corrected": "Kje je urad URSP?",
+    "mistakes": [
+      {
+        "span": "URSP office",
+        "fix": "urad URSP",
+        "type": "calque",
+        "explanation": "English word order/calque; use Slovenian 'urad URSP'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-004",
+    "input": "Rad bi rezerviral mizo za dva v restavracija.",
+    "corrected": "Rad bi rezerviral mizo za dva v restavraciji.",
+    "mistakes": [
+      {
+        "span": "v restavracija",
+        "fix": "v restavraciji",
+        "type": "case",
+        "explanation": "After 'v' for location, use locative (kje?).",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-005",
+    "input": "Moj šef je zelo busy danes.",
+    "corrected": "Moj šef je danes zelo zaseden.",
+    "mistakes": [
+      {
+        "span": "busy",
+        "fix": "zaseden",
+        "type": "calque",
+        "explanation": "Use Slovenian 'zaseden' instead of English 'busy'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-001",
+    "input": "Midva greva na fakulteta.",
+    "corrected": "Midva greva na fakulteto.",
+    "mistakes": [
+      {
+        "span": "na fakulteta",
+        "fix": "na fakulteto",
+        "type": "case",
+        "explanation": "After 'na' indicating direction, use accusative.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "beginner"
+  },
+  {
+    "id": "student-002",
+    "input": "Imam izpit jutri in sem nervozen.",
+    "corrected": "Imam izpit jutri in sem živčen.",
+    "mistakes": [
+      {
+        "span": "nervozen",
+        "fix": "živčen",
+        "type": "word_choice",
+        "explanation": "'Nervozen' is understandable but 'živčen' is more natural for exam anxiety.",
+        "severity": "minor"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-003",
+    "input": "Profesor je dal nas težko nalogo.",
+    "corrected": "Profesor nam je dal težko nalogo.",
+    "mistakes": [
+      {
+        "span": "je dal nas",
+        "fix": "nam je dal",
+        "type": "word_order",
+        "explanation": "Clitic pronoun 'nam' comes before the verb.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-006",
+    "input": "Ali lahko plačam s kartica?",
+    "corrected": "Ali lahko plačam s kartico?",
+    "mistakes": [
+      {
+        "span": "s kartica",
+        "fix": "s kartico",
+        "type": "case",
+        "explanation": "After 's' use instrumental case.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-007",
+    "input": "Potrebujem termin pri zdravnik za naslednji teden.",
+    "corrected": "Potrebujem termin pri zdravniku za naslednji teden.",
+    "mistakes": [
+      {
+        "span": "pri zdravnik",
+        "fix": "pri zdravniku",
+        "type": "case",
+        "explanation": "After 'pri' use locative case.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-008",
+    "input": "Stanovanje ima tri sobe in velik balkon.",
+    "corrected": "Stanovanje ima tri sobe in velik balkon.",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-009",
+    "input": "Soseda je zelo loud ponoči.",
+    "corrected": "Soseda je ponoči zelo glasna.",
+    "mistakes": [
+      {
+        "span": "loud",
+        "fix": "glasna",
+        "type": "calque",
+        "explanation": "Use Slovenian 'glasna' instead of English 'loud'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-010",
+    "input": "Grem z avtobus na delo.",
+    "corrected": "Grem z avtobusom na delo.",
+    "mistakes": [
+      {
+        "span": "z avtobus",
+        "fix": "z avtobusom",
+        "type": "case",
+        "explanation": "After 'z' use instrumental case for means of transport.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-004",
+    "input": "Včeraj sem študiral cel dan in sem bil utrujen.",
+    "corrected": "Včeraj sem študiral cel dan in bil utrujen.",
+    "mistakes": [
+      {
+        "span": "sem bil",
+        "fix": "bil",
+        "type": "verb_form",
+        "explanation": "In compound past tense with 'sem', omit repeated 'sem' before participle in coordinated clause.",
+        "severity": "minor"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "student-005",
+    "input": "Na predavanju sem razumel vse.",
+    "corrected": "Na predavanju sem razumel vse.",
+    "mistakes": [],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-011",
+    "input": "Koliko stane internet na mesec?",
+    "corrected": "Koliko stane internet na mesec?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-012",
+    "input": "Rad bi se pogovoril o moja plača.",
+    "corrected": "Rad bi se pogovoril o svoji plači.",
+    "mistakes": [
+      {
+        "span": "moja plača",
+        "fix": "svoji plači",
+        "type": "case",
+        "explanation": "After 'o' use locative; reflexive possessive 'svoji' is more natural.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-013",
+    "input": "Včeraj sem jedel dober juha.",
+    "corrected": "Včeraj sem jedel dobro juho.",
+    "mistakes": [
+      {
+        "span": "dober juha",
+        "fix": "dobro juho",
+        "type": "agreement",
+        "explanation": "'Juha' is feminine; adjective and noun need accusative feminine forms.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-014",
+    "input": "Ali imate vegetarijanski meni?",
+    "corrected": "Ali imate vegetarijanski meni?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-006",
+    "input": "Moram oddati seminarsko nalogo do petka.",
+    "corrected": "Moram oddati seminarsko nalogo do petka.",
+    "mistakes": [],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-007",
+    "input": "Knjižnica je odprta do osme ure.",
+    "corrected": "Knjižnica je odprta do osme ure.",
+    "mistakes": [],
+    "source": "student",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-015",
+    "input": "Lahko dobim račun, prosim?",
+    "corrected": "Lahko dobim račun, prosim?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-016",
+    "input": "Pokvaril sem se pipe v kopalnica.",
+    "corrected": "Pokvarila se je pipa v kopalnici.",
+    "mistakes": [
+      {
+        "span": "Pokvaril sem se pipe",
+        "fix": "Pokvarila se je pipa",
+        "type": "agreement",
+        "explanation": "'Pipa' is feminine; use 'pokvarila se je pipa'.",
+        "severity": "critical"
+      },
+      {
+        "span": "v kopalnica",
+        "fix": "v kopalnici",
+        "type": "case",
+        "explanation": "Locative after 'v' for location.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-017",
+    "input": "Mi lahko pomagate najti posta?",
+    "corrected": "Mi lahko pomagate najti pošto?",
+    "mistakes": [
+      {
+        "span": "posta",
+        "fix": "pošto",
+        "type": "spelling",
+        "explanation": "Correct spelling is 'pošta'; accusative 'pošto' after 'najti'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-008",
+    "input": "Na izletu sva se spoznala z novo prijateljica.",
+    "corrected": "Na izletu sva se spoznali z novo prijateljico.",
+    "mistakes": [
+      {
+        "span": "spoznala",
+        "fix": "spoznali",
+        "type": "agreement",
+        "explanation": "Dual masculine/mixed form is 'spoznali' for 'midva'.",
+        "severity": "minor"
+      },
+      {
+        "span": "prijateljica",
+        "fix": "prijateljico",
+        "type": "case",
+        "explanation": "After 'z' use instrumental; feminine instrumental is 'prijateljico'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-018",
+    "input": "Vikend grem na izlet z prijatelji.",
+    "corrected": "Ta vikend grem na izlet s prijatelji.",
+    "mistakes": [
+      {
+        "span": "z prijatelji",
+        "fix": "s prijatelji",
+        "type": "preposition",
+        "explanation": "Use 's' before 'p' cluster: 's prijatelji'.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-019",
+    "input": "Ali je to zdravilo na recept?",
+    "corrected": "Ali je to zdravilo na recept?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-009",
+    "input": "Rad bi se udeležil delavnice o slovenski kultura.",
+    "corrected": "Rad bi se udeležil delavnice o slovenski kulturi.",
+    "mistakes": [
+      {
+        "span": "slovenski kultura",
+        "fix": "slovenski kulturi",
+        "type": "case",
+        "explanation": "After 'o' use locative: 'kulturi'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-020",
+    "input": "Kako dolgo traja registracija avto?",
+    "corrected": "Kako dolgo traja registracija avta?",
+    "mistakes": [
+      {
+        "span": "avto",
+        "fix": "avta",
+        "type": "case",
+        "explanation": "Genitive 'avta' after 'registracija'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-021",
+    "input": "Sem nov v Slovenija.",
+    "corrected": "Sem nov v Sloveniji.",
+    "mistakes": [
+      {
+        "span": "v Slovenija",
+        "fix": "v Sloveniji",
+        "type": "case",
+        "explanation": "Locative after 'v' for location in a country.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-010",
+    "input": "Profesorica je razložila težko snov zelo jasno.",
+    "corrected": "Profesorica je razložila težko snov zelo jasno.",
+    "mistakes": [],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-022",
+    "input": "Imam alergijo na mlečni izdelki.",
+    "corrected": "Imam alergijo na mlečne izdelke.",
+    "mistakes": [
+      {
+        "span": "mlečni izdelki",
+        "fix": "mlečne izdelke",
+        "type": "agreement",
+        "explanation": "Accusative plural: 'mlečne izdelke'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-023",
+    "input": "Ali lahko prinesete vodo brez plina?",
+    "corrected": "Ali lahko prinesete vodo brez plina?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-011",
+    "input": "Včeraj sva se učila za test.",
+    "corrected": "Včeraj sva se učili za test.",
+    "mistakes": [
+      {
+        "span": "učila",
+        "fix": "učili",
+        "type": "agreement",
+        "explanation": "Dual form for mixed/masculine pair: 'učili'.",
+        "severity": "minor"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-024",
+    "input": "Moj najem vključuje stroške za elektrika.",
+    "corrected": "Moj najem vključuje stroške za elektriko.",
+    "mistakes": [
+      {
+        "span": "elektrika",
+        "fix": "elektriko",
+        "type": "case",
+        "explanation": "Accusative after 'za': 'elektriko'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-025",
+    "input": "Delam od doma vsak ponedeljek.",
+    "corrected": "Delam od doma vsak ponedeljek.",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-012",
+    "input": "Moram izbrati predmet za naslednji semester.",
+    "corrected": "Moram izbrati predmet za naslednji semester.",
+    "mistakes": [],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-026",
+    "input": "Kje lahko kupim karto za avtobus?",
+    "corrected": "Kje lahko kupim vozovnico za avtobus?",
+    "mistakes": [
+      {
+        "span": "karto",
+        "fix": "vozovnico",
+        "type": "word_choice",
+        "explanation": "'Vozovnica' is the standard word for a transit ticket.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-027",
+    "input": "Poznaš kakšen dober fitness center?",
+    "corrected": "Poznaš kakšen dober fitnes center?",
+    "mistakes": [
+      {
+        "span": "fitness center",
+        "fix": "fitnes center",
+        "type": "calque",
+        "explanation": "Use Slovenian spelling 'fitnes center'.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-013",
+    "input": "Na predstavitvi sem bil malo nervous.",
+    "corrected": "Na predstavitvi sem bil malo živčen.",
+    "mistakes": [
+      {
+        "span": "nervous",
+        "fix": "živčen",
+        "type": "calque",
+        "explanation": "Use Slovenian 'živčen' instead of English.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-028",
+    "input": "Ali je parkiranje vključeno v cena?",
+    "corrected": "Ali je parkiranje vključeno v ceno?",
+    "mistakes": [
+      {
+        "span": "v cena",
+        "fix": "v ceno",
+        "type": "case",
+        "explanation": "Accusative after 'v' (direction/inclusion): 'v ceno'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-029",
+    "input": "Rad bi naročil kavo in voda.",
+    "corrected": "Rad bi naročil kavo in vodo.",
+    "mistakes": [
+      {
+        "span": "voda",
+        "fix": "vodo",
+        "type": "case",
+        "explanation": "Accusative 'vodo' as direct object.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-014",
+    "input": "Skupina študentov je delala na projekt.",
+    "corrected": "Skupina študentov je delala na projektu.",
+    "mistakes": [
+      {
+        "span": "na projekt",
+        "fix": "na projektu",
+        "type": "case",
+        "explanation": "Locative after 'na' for working on something: 'na projektu'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-030",
+    "input": "Kako se reče 'receipt' po slovensko?",
+    "corrected": "Kako se reče 'receipt' po slovensko?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-031",
+    "input": "Moj otrok gre v vrtec vsak dan.",
+    "corrected": "Moj otrok gre v vrtec vsak dan.",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-015",
+    "input": "Imam vprašanje glede na domača naloga.",
+    "corrected": "Imam vprašanje glede domače naloge.",
+    "mistakes": [
+      {
+        "span": "na domača naloga",
+        "fix": "domače naloge",
+        "type": "preposition",
+        "explanation": "Use 'glede' + genitive: 'domače naloge', not 'na'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-032",
+    "input": "Ali lahko spremenimo termin srečanja?",
+    "corrected": "Ali lahko spremenimo termin srečanja?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-033",
+    "input": "Potrebujem pomoč pri prijavi na eUprava.",
+    "corrected": "Potrebujem pomoč pri prijavi na eUpravo.",
+    "mistakes": [
+      {
+        "span": "eUprava",
+        "fix": "eUpravo",
+        "type": "case",
+        "explanation": "Accusative after 'na' for login destination.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "advanced"
+  },
+  {
+    "id": "student-016",
+    "input": "Včeraj sem šel na koncert z moj prijatelj.",
+    "corrected": "Včeraj sem šel na koncert s prijateljem.",
+    "mistakes": [
+      {
+        "span": "z moj prijatelj",
+        "fix": "s prijateljem",
+        "type": "case",
+        "explanation": "Instrumental 's prijateljem'; 's' before 'p'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-034",
+    "input": "Rad bi se pritožil glede hrup sosed.",
+    "corrected": "Rad bi se pritožil glede hrupa soseda.",
+    "mistakes": [
+      {
+        "span": "hrup sosed",
+        "fix": "hrupa soseda",
+        "type": "case",
+        "explanation": "Genitive: 'hrupa soseda' (noise of the neighbor).",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-035",
+    "input": "Ali imate kakšen dober recept za žlikrofi?",
+    "corrected": "Ali imate kakšen dober recept za žlikrofe?",
+    "mistakes": [
+      {
+        "span": "žlikrofi",
+        "fix": "žlikrofe",
+        "type": "case",
+        "explanation": "Accusative plural after 'za': 'žlikrofe'.",
+        "severity": "minor"
+      }
+    ],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-017",
+    "input": "Na faksu imam veliko predavanja ta teden.",
+    "corrected": "Na faksu imam veliko predavanj ta teden.",
+    "mistakes": [
+      {
+        "span": "predavanja",
+        "fix": "predavanj",
+        "type": "case",
+        "explanation": "Genitive plural after 'veliko': 'predavanj'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-036",
+    "input": "Kdaj pride naslednji vlak v Ljubljana?",
+    "corrected": "Kdaj pride naslednji vlak v Ljubljano?",
+    "mistakes": [
+      {
+        "span": "v Ljubljana",
+        "fix": "v Ljubljano",
+        "type": "case",
+        "explanation": "Accusative for direction to a city: 'v Ljubljano'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "student-018",
+    "input": "Ta semester je zelo težka za mene.",
+    "corrected": "Ta semester je zelo težek zame.",
+    "mistakes": [
+      {
+        "span": "težka",
+        "fix": "težek",
+        "type": "agreement",
+        "explanation": "'Semester' is masculine: 'težek'.",
+        "severity": "critical"
+      },
+      {
+        "span": "za mene",
+        "fix": "zame",
+        "type": "word_choice",
+        "explanation": "'Zame' is more natural than 'za mene' here.",
+        "severity": "minor"
+      }
+    ],
+    "source": "student",
+    "level": "intermediate"
+  },
+  {
+    "id": "expat-037",
+    "input": "Ali lahko govorimo počasneje, prosim?",
+    "corrected": "Ali lahko govorimo počasneje, prosim?",
+    "mistakes": [],
+    "source": "expat",
+    "level": "beginner"
+  },
+  {
+    "id": "expat-038",
+    "input": "Rad bi najel kolo za vikend.",
+    "corrected": "Rad bi najel kolo za vikend.",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-019",
+    "input": "Na seminarju smo razpravljali o podnebne spremembe.",
+    "corrected": "Na seminarju smo razpravljali o podnebnih spremembah.",
+    "mistakes": [
+      {
+        "span": "podnebne spremembe",
+        "fix": "podnebnih spremembah",
+        "type": "case",
+        "explanation": "Locative plural after 'o': 'o podnebnih spremembah'.",
+        "severity": "critical"
+      }
+    ],
+    "source": "student",
+    "level": "advanced"
+  },
+  {
+    "id": "expat-039",
+    "input": "Moj internet ne dela že cel dan.",
+    "corrected": "Moj internet ne dela že cel dan.",
+    "mistakes": [],
+    "source": "expat",
+    "level": "intermediate"
+  },
+  {
+    "id": "student-020",
+    "input": "Ali se ti zdi ta tema zanimiva?",
+    "corrected": "Ali se ti zdi ta tema zanimiva?",
+    "mistakes": [],
+    "source": "student",
+    "level": "advanced"
+  }
+]

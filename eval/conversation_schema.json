@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SlovenianTutorConversationEvalItem",
+  "type": "object",
+  "required": ["id", "user_message", "level", "topic", "pronouns"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Unique identifier for the conversation eval item"
+    },
+    "user_message": {
+      "type": "string",
+      "description": "Learner Slovenian message to respond to"
+    },
+    "level": {
+      "type": "string",
+      "enum": ["beginner", "intermediate", "advanced", "native"]
+    },
+    "topic": {
+      "type": "string",
+      "description": "Topic key (e.g. everyday) or custom topic id"
+    },
+    "pronouns": {
+      "type": "string",
+      "enum": ["he", "she", "they"]
+    },
+    "topic_description": {
+      "type": ["string", "null"],
+      "description": "Optional custom topic description override"
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "content"],
+        "properties": {
+          "role": { "type": "string", "enum": ["user", "assistant"] },
+          "content": { "type": "string" }
+        }
+      },
+      "default": []
+    },
+    "gold_reply": {
+      "type": "string",
+      "description": "Optional reference reply for human review (not auto-scored)"
+    },
+    "notes": {
+      "type": "string",
+      "description": "Reviewer notes or evaluation criteria"
+    }
+  }
+}
