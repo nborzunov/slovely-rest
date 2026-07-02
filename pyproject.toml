@@ -19,6 +19,7 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
     "python-multipart>=0.0.9",
     "alembic>=1.13.0",
+    "sqlalchemy>=2.0.0",
 ]
 
 [project.optional-dependencies]

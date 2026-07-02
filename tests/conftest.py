@@ -39,6 +39,9 @@ def database_url() -> str:
             pass
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available at {url}: {exc}")
+    from chatty_rest.db.migrate import upgrade_head
+
+    upgrade_head(url)
     return url
 
 

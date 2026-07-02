@@ -13,7 +13,6 @@ from chatty_rest.core.store import Store
 def runtime_settings(database_url: str) -> Settings:
     root = Path(__file__).resolve().parents[1]
     return Settings(
-        telegram_bot_token="x",
         openai_api_key="y",
         openai_model="gpt-4o",
         openai_correction_model="gpt-4o",
@@ -36,12 +35,9 @@ def runtime_settings(database_url: str) -> Settings:
         history_limit=20,
         prompts_dir=root / "prompts",
         locales_dir=root / "locales",
-        admin_username="admin",
-        admin_password_hash="",
-        admin_session_secret="",
+        rest_api_token="test-token",
         admin_telegram_ids=frozenset({42}),
-        admin_port=8000,
-        admin_enabled=False,
+        port=8080,
     )
 
 

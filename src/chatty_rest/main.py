@@ -7,6 +7,7 @@ import uvicorn
 from chatty_rest.api.app import create_app
 from chatty_rest.api.deps import AppState
 from chatty_rest.config import Settings
+from chatty_rest.db.migrate import upgrade_head
 from chatty_rest.core.access_control import AccessControlService
 from chatty_rest.core.message_service import MessageService
 from chatty_rest.core.runtime_config import RuntimeConfig
@@ -58,6 +59,7 @@ def build_state(settings: Settings) -> AppState:
 
 def main() -> None:
     settings = Settings.from_env()
+    upgrade_head(settings.database_url)
     state = build_state(settings)
     app = create_app(state)
     logger.info("Chatty REST API listening on port %s", settings.port)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from chatty_rest.api.auth import require_api_token
@@ -159,7 +159,7 @@ def create_app(state: AppState) -> FastAPI:
             logger.exception("Health check failed")
             return {"status": "degraded", "database": str(exc)}
 
-    v1 = FastAPI(dependencies=[Depends(require_api_token)])
+    v1 = APIRouter(dependencies=[Depends(require_api_token)])
 
     @v1.get("/bot/meta", response_model=BotMetaResponse)
     async def bot_meta(s: AppState = Depends(get_state)) -> BotMetaResponse:
@@ -451,5 +451,5 @@ def create_app(state: AppState) -> FastAPI:
             grouped_stats=s.store.integration_error_stats(days=days),
         )
 
-    app.mount("/v1", v1)
+    app.include_router(v1, prefix="/v1")
     return app
