@@ -71,6 +71,7 @@ def settings(database_url: str) -> Settings:
         stt_provider="openai",
         stt_model="whisper-1",
         stt_local_model="samolego/whisper-small-slovenian",
+        stt_local_enabled=False,
         stt_prompt=DEFAULT_STT_PROMPT,
         tts_provider="openai",
         tts_model="tts-1",

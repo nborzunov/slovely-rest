@@ -12,7 +12,12 @@ COPY src ./src
 COPY prompts ./prompts
 COPY locales ./locales
 
-RUN pip install --no-cache-dir ".[stt-local]"
+ARG STT_LOCAL_ENABLED=0
+RUN if [ "$STT_LOCAL_ENABLED" = "1" ]; then \
+      pip install --no-cache-dir ".[stt-local]"; \
+    else \
+      pip install --no-cache-dir .; \
+    fi
 
 ENV PROMPTS_DIR=/app/prompts
 ENV LOCALES_DIR=/app/locales

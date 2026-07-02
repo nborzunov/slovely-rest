@@ -26,6 +26,13 @@ def _env_str(name: str, default: str = "") -> str:
     return os.getenv(name, default).strip()
 
 
+def _env_bool(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
 def _normalize_database_url(url: str) -> str:
     if url.startswith("postgres://"):
         return "postgresql://" + url[len("postgres://") :]
@@ -68,6 +75,7 @@ class Settings:
     stt_provider: str
     stt_model: str
     stt_local_model: str
+    stt_local_enabled: bool
     stt_prompt: str
     tts_provider: str
     tts_model: str
@@ -121,9 +129,10 @@ class Settings:
                 "GEMINI_CONVERSATION_MODEL", "gemini-2.5-flash"
             ),
             llm_provider=llm_provider,
-            stt_provider=_env_str("STT_PROVIDER", "local"),
+            stt_provider=_env_str("STT_PROVIDER", "openai").lower(),
             stt_model=_env_str("STT_MODEL", "gpt-4o-transcribe"),
             stt_local_model=_env_str("STT_LOCAL_MODEL", DEFAULT_LOCAL_STT_MODEL),
+            stt_local_enabled=_env_bool("STT_LOCAL_ENABLED", False),
             stt_prompt=_env_str("STT_PROMPT", DEFAULT_STT_PROMPT),
             tts_provider=_env_str("TTS_PROVIDER", "openai"),
             tts_model=_env_str("TTS_MODEL", "tts-1"),

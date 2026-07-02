@@ -25,6 +25,7 @@ def runtime_settings(database_url: str) -> Settings:
         stt_provider="local",
         stt_model="gpt-4o-transcribe",
         stt_local_model="samolego/whisper-small-slovenian",
+        stt_local_enabled=True,
         stt_prompt=DEFAULT_STT_PROMPT,
         tts_provider="openai",
         tts_model="tts-1",

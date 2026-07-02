@@ -29,6 +29,31 @@ Health: `GET http://localhost:8080/health`
 
 All `/v1/*` routes require `Authorization: Bearer $REST_API_TOKEN`.
 
+## Speech-to-text (STT)
+
+Default STT is **OpenAI** (`STT_PROVIDER=openai`). Local Whisper is optional and heavy (torch + model download).
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `STT_PROVIDER` | `openai` | `openai` or `local` |
+| `STT_LOCAL_ENABLED` | `false` | Must be `true` to use `STT_PROVIDER=local` |
+| `STT_LOCAL_MODEL` | `samolego/whisper-small-slovenian` | Hugging Face model id for local STT |
+
+Local STT locally:
+
+```bash
+pip install -e ".[stt-local]"
+STT_LOCAL_ENABLED=1 STT_PROVIDER=local python -m chatty_rest
+```
+
+Docker image with local STT (slower build):
+
+```bash
+docker build --build-arg STT_LOCAL_ENABLED=1 -t chatty-rest .
+```
+
+In `chatty-stack`, set `STT_LOCAL_ENABLED=1` in `.env` and rebuild `rest` so the build arg installs `[stt-local]`.
+
 ## Sibling repos
 
 - [chatty-stack](https://github.com/nborzunov/chatty-slovenian) — full-stack Docker Compose (start here for local dev)

@@ -17,6 +17,11 @@ def _create_stt_impl(
     if normalized == "openai":
         return OpenAISTTProvider(settings, store, runtime_config)
     if normalized == "local":
+        if not settings.stt_local_enabled:
+            raise ValueError(
+                "STT_PROVIDER=local requires STT_LOCAL_ENABLED=true "
+                "(and pip install '.[stt-local]' in the image)"
+            )
         try:
             from chatty_rest.stt.local_whisper_provider import LocalWhisperSTTProvider
         except ImportError as exc:
