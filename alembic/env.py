@@ -6,6 +6,8 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+from chatty_rest.config import _normalize_database_url
+
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -14,7 +16,11 @@ target_metadata = None
 
 
 def get_url() -> str:
-    return os.environ.get("DATABASE_URL", config.get_main_option("sqlalchemy.url"))
+    raw = os.environ.get("DATABASE_URL", config.get_main_option("sqlalchemy.url"))
+    url = _normalize_database_url(raw)
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
 
 
 def run_migrations_offline() -> None:
