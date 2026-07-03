@@ -18,7 +18,7 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     op.execute(
         """
-        CREATE TABLE IF NOT EXISTS IF NOT EXISTS user_settings (
+        CREATE TABLE IF NOT EXISTS user_settings (
             user_id BIGINT PRIMARY KEY,
             level TEXT NOT NULL,
             topic TEXT NOT NULL,
@@ -38,7 +38,7 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE TABLE IF NOT EXISTS IF NOT EXISTS conversation_history (
+        CREATE TABLE IF NOT EXISTS conversation_history (
             id BIGSERIAL PRIMARY KEY,
             user_id BIGINT NOT NULL,
             role TEXT NOT NULL,
