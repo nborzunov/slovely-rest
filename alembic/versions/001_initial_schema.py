@@ -125,7 +125,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE INDEX idx_usage_events_user_time ON usage_events(user_id, occurred_at DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_usage_events_user_time ON usage_events(user_id, occurred_at DESC)"
     )
     op.execute(
         """
@@ -152,7 +152,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE INDEX idx_integration_errors_created ON integration_errors(created_at DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_integration_errors_created ON integration_errors(created_at DESC)"
     )
     op.execute(
         """
@@ -190,7 +190,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE INDEX idx_stt_reports_status_created ON stt_reports(status, created_at DESC)"
+        "CREATE INDEX IF NOT EXISTS idx_stt_reports_status_created ON stt_reports(status, created_at DESC)"
     )
 
 
