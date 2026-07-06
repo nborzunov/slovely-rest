@@ -89,6 +89,12 @@ class Settings:
     rest_api_token: str
     admin_telegram_ids: frozenset[int]
     port: int
+    database_pool_min_size: int
+    database_pool_max_size: int
+    redis_url: str
+    stt_remote_url: str
+    stt_remote_token: str
+    stt_fallback_provider: str
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -146,4 +152,10 @@ class Settings:
             rest_api_token=rest_api_token,
             admin_telegram_ids=admin_ids,
             port=_env_int("PORT", 8080),
+            database_pool_min_size=_env_int("DATABASE_POOL_MIN", 2),
+            database_pool_max_size=_env_int("DATABASE_POOL_MAX", 10),
+            redis_url=_env_str("REDIS_URL"),
+            stt_remote_url=_env_str("STT_REMOTE_URL").rstrip("/"),
+            stt_remote_token=_env_str("STT_REMOTE_TOKEN"),
+            stt_fallback_provider=_env_str("STT_FALLBACK_PROVIDER", "openai").lower(),
         )

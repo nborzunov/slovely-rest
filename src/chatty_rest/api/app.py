@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, UploadFile
-from pydantic import BaseModel
 
 from chatty_rest.api.auth import require_api_token
 from chatty_rest.api.deps import AppState, get_state
 from chatty_rest.api.schemas import (
     AccessResponse,
+    BanRequest,
     BotMetaResponse,
     ConfigPut,
     DashboardResponse,
@@ -146,7 +147,12 @@ def _apply_settings_patch(state: AppState, user_id: int, patch: SettingsPatch) -
 
 
 def create_app(state: AppState) -> FastAPI:
-    app = FastAPI(title="Chatty REST API", version="0.4.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        state.store.close()
+
+    app = FastAPI(title="Chatty REST API", version="0.4.0", lifespan=lifespan)
     app.state.chatty = state
 
     @app.get("/health")
@@ -373,10 +379,6 @@ def create_app(state: AppState) -> FastAPI:
             settings=s.store.get_or_create_settings(user_id),
             total_messages=s.store.count_user_messages(user_id),
         )
-
-    class BanRequest(BaseModel):
-        ban_type: str
-        ban_hours: int = 24
 
     @v1.post("/admin/users/{user_id}/ban")
     async def admin_ban_user(

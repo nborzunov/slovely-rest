@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from chatty_rest.constants import (
     DEFAULT_EXPLANATION_LANG,
@@ -32,10 +33,20 @@ class Store:
         database_url: str,
         history_limit: int = 20,
         admin_telegram_ids: frozenset[int] | None = None,
+        *,
+        pool_min_size: int = 2,
+        pool_max_size: int = 10,
     ) -> None:
         self._database_url = database_url
         self._history_limit = history_limit
         self._admin_telegram_ids = admin_telegram_ids or frozenset()
+        self._pool = ConnectionPool(
+            database_url,
+            min_size=pool_min_size,
+            max_size=pool_max_size,
+            kwargs={"row_factory": dict_row},
+            open=True,
+        )
         self.seed_config_defaults()
         self.backfill_users()
 
@@ -45,8 +56,11 @@ class Store:
     def set_history_limit(self, limit: int) -> None:
         self._history_limit = limit
 
-    def _connect(self) -> psycopg.Connection:
-        return psycopg.connect(self._database_url, row_factory=dict_row)
+    def _connect(self):
+        return self._pool.connection()
+
+    def close(self) -> None:
+        self._pool.close()
 
     def _row_to_settings(self, user_id: int, row: dict) -> UserSettings:
         return UserSettings(

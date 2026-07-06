@@ -146,6 +146,11 @@ class BotMetaResponse(BaseModel):
     admin_telegram_ids: list[int]
 
 
+class BanRequest(BaseModel):
+    ban_type: str
+    ban_hours: int = 24
+
+
 class RuntimeConfigResponse(BaseModel):
     bot_private: bool
     maintenance_message: str

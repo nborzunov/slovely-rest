@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from chatty_rest.core.redis_rate_limit import RedisRateLimiter
 from chatty_rest.core.runtime_config import RuntimeConfig
 from chatty_rest.core.store import Store
 from chatty_rest.models import AccessCheckResult, UsageEventType, UserRecord
@@ -12,9 +13,12 @@ class AccessControlService:
         self,
         store: Store,
         runtime_config: RuntimeConfig,
+        *,
+        redis_rate_limiter: RedisRateLimiter | None = None,
     ) -> None:
         self._store = store
         self._runtime_config = runtime_config
+        self._redis = redis_rate_limiter
 
     def is_admin_user(self, user: UserRecord) -> bool:
         return (
@@ -39,6 +43,8 @@ class AccessControlService:
         self, user_id: int, event_type: UsageEventType
     ) -> None:
         self._store.insert_usage_event(user_id, event_type)
+        if self._redis is not None:
+            self._redis.record_usage(user_id)
         self._store.touch_last_message(user_id)
 
     def _is_banned(self, user: UserRecord) -> bool:
@@ -60,7 +66,7 @@ class AccessControlService:
         short_since = now - timedelta(hours=short_hours)
         long_since = now - timedelta(days=long_days)
 
-        short_count = self._store.count_usage_events_since(user_id, short_since)
+        short_count = self._usage_count_since(user_id, short_since)
         if short_count >= short_limit:
             reset_at = self._reset_time(user_id, short_since, short_hours * 3600)
             return AccessCheckResult(
@@ -70,7 +76,7 @@ class AccessControlService:
                 limit_window="short",
             )
 
-        long_count = self._store.count_usage_events_since(user_id, long_since)
+        long_count = self._usage_count_since(user_id, long_since)
         if long_count >= long_limit:
             reset_at = self._reset_time(user_id, long_since, long_days * 86400)
             return AccessCheckResult(
@@ -85,7 +91,17 @@ class AccessControlService:
     def _reset_time(
         self, user_id: int, since: datetime, window_seconds: float
     ) -> datetime:
-        oldest = self._store.oldest_usage_event_since(user_id, since)
+        oldest = self._oldest_usage_since(user_id, since)
         if oldest is None:
             return datetime.now(timezone.utc)
         return oldest + timedelta(seconds=window_seconds)
+
+    def _usage_count_since(self, user_id: int, since: datetime) -> int:
+        if self._redis is not None:
+            return self._redis.count_since(user_id, since)
+        return self._store.count_usage_events_since(user_id, since)
+
+    def _oldest_usage_since(self, user_id: int, since: datetime) -> datetime | None:
+        if self._redis is not None:
+            return self._redis.oldest_since(user_id, since)
+        return self._store.oldest_usage_event_since(user_id, since)

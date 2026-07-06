@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 import uvicorn
 
@@ -10,6 +11,7 @@ from chatty_rest.config import Settings
 from chatty_rest.db.migrate import upgrade_head
 from chatty_rest.core.access_control import AccessControlService
 from chatty_rest.core.message_service import MessageService
+from chatty_rest.core.redis_rate_limit import try_create_rate_limiter
 from chatty_rest.core.runtime_config import RuntimeConfig
 from chatty_rest.core.settings_service import SettingsService
 from chatty_rest.core.store import Store
@@ -30,6 +32,8 @@ def build_state(settings: Settings) -> AppState:
         settings.database_url,
         history_limit=settings.history_limit,
         admin_telegram_ids=settings.admin_telegram_ids,
+        pool_min_size=settings.database_pool_min_size,
+        pool_max_size=settings.database_pool_max_size,
     )
     store.seed_config_defaults()
     store.backfill_users()
@@ -42,7 +46,11 @@ def build_state(settings: Settings) -> AppState:
     message_service = MessageService(
         settings, store, llm_provider, tts_provider, runtime_config
     )
-    access_control = AccessControlService(store, runtime_config)
+    access_control = AccessControlService(
+        store,
+        runtime_config,
+        redis_rate_limiter=try_create_rate_limiter(settings.redis_url),
+    )
     return AppState(
         settings=settings,
         store=store,
@@ -64,6 +72,8 @@ def main() -> None:
             "STT_PROVIDER=local requires STT_LOCAL_ENABLED=true. "
             "Use STT_PROVIDER=openai or enable local STT and rebuild with STT_LOCAL_ENABLED=1."
         )
+    if settings.stt_provider == "remote" and not settings.stt_remote_url:
+        raise ValueError("STT_PROVIDER=remote requires STT_REMOTE_URL")
     upgrade_head(settings.database_url)
     state = build_state(settings)
     app = create_app(state)

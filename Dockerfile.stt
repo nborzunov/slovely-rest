@@ -1,0 +1,20 @@
+FROM python:3.11-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY pyproject.toml README.md alembic.ini ./
+COPY alembic ./alembic
+COPY src ./src
+
+RUN pip install --no-cache-dir ".[stt-local]"
+
+ENV STT_LOCAL_ENABLED=true
+ENV STT_PROVIDER=local
+ENV STT_PORT=8090
+
+EXPOSE 8090
+CMD ["python", "-m", "chatty_rest.stt_server"]

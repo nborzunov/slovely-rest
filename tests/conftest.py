@@ -47,12 +47,13 @@ def database_url() -> str:
 
 @pytest.fixture
 def store(database_url: str) -> Store:
-    instance = Store(database_url)
+    instance = Store(database_url, pool_min_size=1, pool_max_size=4)
     with instance._connect() as conn:
         conn.execute(_TRUNCATE_SQL)
     yield instance
     with instance._connect() as conn:
         conn.execute(_TRUNCATE_SQL)
+    instance.close()
 
 
 @pytest.fixture
@@ -85,4 +86,10 @@ def settings(database_url: str) -> Settings:
         rest_api_token="test-token",
         admin_telegram_ids=frozenset(),
         port=8080,
+        database_pool_min_size=1,
+        database_pool_max_size=4,
+        redis_url="",
+        stt_remote_url="",
+        stt_remote_token="",
+        stt_fallback_provider="openai",
     )

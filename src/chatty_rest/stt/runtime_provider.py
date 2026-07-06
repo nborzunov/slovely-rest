@@ -5,6 +5,7 @@ from chatty_rest.core.runtime_config import RuntimeConfig
 from chatty_rest.core.store import Store
 from chatty_rest.stt.base import STTProvider, TranscriptionResult
 from chatty_rest.stt.openai_provider import OpenAISTTProvider
+from chatty_rest.stt.remote_provider import RemoteSTTProvider
 
 
 def _create_stt_impl(
@@ -16,6 +17,8 @@ def _create_stt_impl(
     normalized = provider.lower()
     if normalized == "openai":
         return OpenAISTTProvider(settings, store, runtime_config)
+    if normalized == "remote":
+        return RemoteSTTProvider(settings, store, runtime_config)
     if normalized == "local":
         if not settings.stt_local_enabled:
             raise ValueError(

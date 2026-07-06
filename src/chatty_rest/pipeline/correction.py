@@ -149,7 +149,10 @@ def _normalize_for_punctuation_compare(text: str) -> str:
 
 
 def is_punctuation_only_mistake(span: str, fix: str) -> bool:
-    return _normalize_for_punctuation_compare(span) == _normalize_for_punctuation_compare(fix)
+    return span != fix and (
+        _normalize_for_punctuation_compare(span)
+        == _normalize_for_punctuation_compare(fix)
+    )
 
 
 def filter_punctuation_mistakes(correction: CorrectionResult) -> CorrectionResult:
