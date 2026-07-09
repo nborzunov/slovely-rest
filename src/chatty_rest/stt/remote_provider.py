@@ -42,12 +42,17 @@ class RemoteSTTProvider:
         language: str = "sl",
         user_id: int | None = None,
         previous_assistant_message: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> TranscriptionResult:
         try:
             return await self._transcribe_remote(
                 audio_bytes,
                 language=language,
+                user_id=user_id,
                 previous_assistant_message=previous_assistant_message,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
             )
         except STTProviderError as exc:
             if not exc.retryable or not self._fallback_enabled():
@@ -58,6 +63,8 @@ class RemoteSTTProvider:
                 language=language,
                 user_id=user_id,
                 previous_assistant_message=previous_assistant_message,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
             )
 
     def _fallback_enabled(self) -> bool:
@@ -74,7 +81,10 @@ class RemoteSTTProvider:
         audio_bytes: bytes,
         *,
         language: str,
+        user_id: int | None,
         previous_assistant_message: str | None,
+        request_id: str | None,
+        practice_turn_id: int | None,
     ) -> TranscriptionResult:
         started = time.perf_counter()
         headers: dict[str, str] = {}
@@ -84,7 +94,12 @@ class RemoteSTTProvider:
         if previous_assistant_message:
             data["previous_assistant_message"] = previous_assistant_message
         try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
+            timeout = (
+                self._runtime_config.stt_timeout_seconds
+                if self._runtime_config is not None
+                else self._settings.stt_timeout_seconds
+            )
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
                     f"{self._remote_url}/transcribe",
                     headers=headers,
@@ -110,9 +125,11 @@ class RemoteSTTProvider:
         if not text:
             raise STTProviderError("Remote STT returned empty transcript.", retryable=True)
         self._store.log_stt(
-            user_id=None,
+            user_id=user_id,
             model=model,
             audio_size=len(audio_bytes),
             latency_ms=latency_ms,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
         return TranscriptionResult(text=text, model=model, latency_ms=latency_ms)

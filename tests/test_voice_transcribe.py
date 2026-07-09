@@ -16,6 +16,7 @@ class _FakeState:
     settings: object
     store: MagicMock
     stt_provider: MagicMock
+    runtime_config: MagicMock
 
 
 @pytest.fixture
@@ -26,7 +27,12 @@ def api_client(settings) -> TestClient:
     stt.transcribe = AsyncMock(
         return_value=TranscriptionResult(text="Kako si?", latency_ms=120, model="test")
     )
-    state = _FakeState(settings=settings, store=store, stt_provider=stt)
+    rc = MagicMock()
+    rc.max_voice_bytes = settings.max_voice_bytes
+    rc.max_transcript_chars = settings.max_transcript_chars
+    state = _FakeState(
+        settings=settings, store=store, stt_provider=stt, runtime_config=rc
+    )
     app = create_app(state)  # type: ignore[arg-type]
     client = TestClient(app)
     return client

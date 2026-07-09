@@ -104,6 +104,7 @@ class MessageResponse(BaseModel):
     reply: str = ""
     reply_audio: bytes | None = None
     tts_failed: bool = False
+    voice_degraded: bool = False
     timings: PipelineTimings = Field(default_factory=PipelineTimings)
     integration_errors: list[IntegrationErrorDetail] = Field(default_factory=list)
 

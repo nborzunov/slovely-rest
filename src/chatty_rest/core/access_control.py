@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from chatty_rest.core.redis_rate_limit import RedisRateLimiter
 from chatty_rest.core.runtime_config import RuntimeConfig
@@ -46,6 +47,36 @@ class AccessControlService:
         if self._redis is not None:
             self._redis.record_usage(user_id)
         self._store.touch_last_message(user_id)
+
+    def admit_billable_usage(
+        self,
+        user: UserRecord,
+        event_type: UsageEventType,
+        *,
+        input_source: str,
+        request_id: str,
+        idempotency_key: str,
+    ) -> dict[str, Any]:
+        result = self._store.admit_practice_turn(
+            user=user,
+            event_type=event_type,
+            input_source=input_source,
+            request_id=request_id,
+            idempotency_key=idempotency_key,
+            bot_private=self._runtime_config.bot_private,
+            is_admin=self.is_admin_user(user),
+            short_limit=self._runtime_config.rate_limit_short_count,
+            short_window=timedelta(hours=self._runtime_config.rate_limit_short_hours),
+            long_limit=self._runtime_config.rate_limit_long_count,
+            long_window=timedelta(days=self._runtime_config.rate_limit_long_days),
+        )
+        if (
+            result.get("allowed")
+            and result.get("usage_recorded")
+            and self._redis is not None
+        ):
+            self._redis.record_usage(user.telegram_user_id)
+        return result
 
     def _is_banned(self, user: UserRecord) -> bool:
         if user.ban_status == "permanent":

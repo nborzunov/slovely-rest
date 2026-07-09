@@ -45,6 +45,8 @@ class GeminiProvider:
         latency_ms: int,
         messages: list[LLMMessage],
         output: str,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         preview_in = messages[-1].content[:500] if messages else ""
         preview_out = output[:500]
@@ -55,6 +57,8 @@ class GeminiProvider:
             latency_ms=latency_ms,
             input_preview=preview_in,
             output_preview=preview_out,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
 
     def _contents(self, messages: list[LLMMessage]) -> str:
@@ -70,12 +74,17 @@ class GeminiProvider:
         json_mode: bool,
         user_id: int | None,
         pass_type: str | None,
+        request_id: str | None,
+        practice_turn_id: int | None,
+        timeout: float | None = None,
     ) -> LLMResponse:
         started = time.perf_counter()
         model = self._model_for(pass_type)
         config_kwargs: dict = {"temperature": temperature}
         if json_mode:
             config_kwargs["response_mime_type"] = "application/json"
+        if timeout is not None:
+            config_kwargs["http_options"] = types.HttpOptions(timeout=max(1, int(timeout)))
         try:
             response = self._client.models.generate_content(
                 model=model,
@@ -97,6 +106,8 @@ class GeminiProvider:
             latency_ms=latency_ms,
             messages=messages,
             output=content,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
         return LLMResponse(content=content, model=model, latency_ms=latency_ms)
 
@@ -108,15 +119,36 @@ class GeminiProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> LLMResponse:
-        return await asyncio.to_thread(
-            self.complete_sync,
-            messages,
-            temperature=temperature,
-            json_mode=json_mode,
-            user_id=user_id,
-            pass_type=pass_type,
+        timeout = (
+            self._runtime_config.llm_timeout_seconds
+            if self._runtime_config is not None
+            else self._settings.llm_timeout_seconds
         )
+        if request_context is not None:
+            rem = request_context.remaining_ms()
+            if rem is not None:
+                timeout = min(timeout, max(1.0, rem / 1000.0))
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self.complete_sync,
+                    messages,
+                    temperature=temperature,
+                    json_mode=json_mode,
+                    user_id=user_id,
+                    pass_type=pass_type,
+                    request_id=request_id,
+                    practice_turn_id=practice_turn_id,
+                    timeout=timeout,
+                ),
+                timeout=timeout,
+            )
+        except TimeoutError as exc:
+            raise LLMProviderError("Language model request timed out.", retryable=True) from exc
 
     def complete_sync(
         self,
@@ -126,6 +158,9 @@ class GeminiProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        timeout: float | None = None,
     ) -> LLMResponse:
         return self._call(
             messages,
@@ -133,4 +168,7 @@ class GeminiProvider:
             json_mode=json_mode,
             user_id=user_id,
             pass_type=pass_type,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            timeout=timeout,
         )

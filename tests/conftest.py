@@ -13,6 +13,25 @@ DEFAULT_TEST_DATABASE_URL = "postgresql://chatty:chatty@localhost:5432/chatty"
 
 _TRUNCATE_SQL = """
 TRUNCATE TABLE
+    analytics_rollup_runs,
+    analytics_rollups,
+    retention_run_history,
+    practice_replay_summaries,
+    practice_turns,
+    experiment_metrics,
+    experiment_status_history,
+    experiment_exposures,
+    experiment_assignments,
+    experiment_variants,
+    experiments,
+    feature_flag_status_history,
+    feature_exposures,
+    feature_assignments,
+    feature_flag_overrides,
+    feature_flag_variants,
+    feature_flags,
+    analytics_events,
+    audit_log,
     usage_events,
     app_config,
     users,
@@ -35,8 +54,8 @@ def database_url() -> str:
         os.getenv("DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
     )
     try:
-        with psycopg.connect(url):
-            pass
+        with psycopg.connect(url) as conn:
+            conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available at {url}: {exc}")
     from chatty_rest.db.migrate import upgrade_head
@@ -77,6 +96,16 @@ def settings(database_url: str) -> Settings:
         tts_provider="openai",
         tts_model="tts-1",
         tts_voice="nova",
+        llm_timeout_seconds=45.0,
+        stt_timeout_seconds=45.0,
+        tts_timeout_seconds=30.0,
+        practice_turn_max_budget_ms=45_000,
+        practice_turn_min_fallback_budget_ms=2_500,
+        practice_turn_min_tts_budget_ms=2_500,
+        max_message_chars=4000,
+        max_voice_bytes=20_000_000,
+        max_transcript_chars=4000,
+        max_reply_audio_bytes=4_000_000,
         database_url=database_url,
         correction_temperature=0.2,
         conversation_temperature=0.5,
@@ -84,6 +113,9 @@ def settings(database_url: str) -> Settings:
         prompts_dir=root / "prompts",
         locales_dir=root / "locales",
         rest_api_token="test-token",
+        telegram_rest_api_token="telegram-token",
+        admin_rest_api_token="admin-token",
+        worker_rest_api_token="worker-token",
         admin_telegram_ids=frozenset(),
         port=8080,
         database_pool_min_size=1,
@@ -92,4 +124,12 @@ def settings(database_url: str) -> Settings:
         stt_remote_url="",
         stt_remote_token="",
         stt_fallback_provider="openai",
+        openai_admin_api_key="",
+        google_billing_project_id="",
+        google_billing_dataset="",
+        google_billing_table="",
+        google_billing_access_token="",
+        google_billing_service_filter="Generative AI",
+        railway_billing_api_token="",
+        railway_billing_graphql_query="",
     )

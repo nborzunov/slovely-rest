@@ -4,6 +4,7 @@ import re
 
 from chatty_rest.config import Settings
 from chatty_rest.constants import InputSource, Pronouns
+from chatty_rest.core.request_context import RequestContext
 from chatty_rest.core.runtime_config import RuntimeConfig
 from chatty_rest.llm.base import LLMMessage, LLMProvider, parse_json_content
 from chatty_rest.models import CorrectionResult, Mistake
@@ -87,6 +88,7 @@ class CorrectionPass:
         previous_assistant_message: str | None = None,
         user_id: int | None = None,
         input_source: InputSource = "text",
+        request_context: RequestContext | None = None,
     ) -> CorrectionResult:
         prompt = self._build_prompt(
             user_message=user_message,
@@ -103,6 +105,11 @@ class CorrectionPass:
             json_mode=True,
             user_id=user_id,
             pass_type="correction",
+            request_id=request_context.request_id if request_context else None,
+            practice_turn_id=request_context.practice_turn_id
+            if request_context
+            else None,
+            timeout=request_context.remaining_ms() / 1000.0 if (request_context and request_context.remaining_ms() is not None) else None,
         )
         data = parse_json_content(response.content)
         return CorrectionResult.model_validate(data)
@@ -118,6 +125,7 @@ class CorrectionPass:
         previous_assistant_message: str | None = None,
         user_id: int | None = None,
         input_source: InputSource = "text",
+        request_context: RequestContext | None = None,
     ) -> CorrectionResult:
         prompt = self._build_prompt(
             user_message=user_message,
@@ -138,6 +146,11 @@ class CorrectionPass:
             json_mode=True,
             user_id=user_id,
             pass_type="correction",
+            request_id=request_context.request_id if request_context else None,
+            practice_turn_id=request_context.practice_turn_id
+            if request_context
+            else None,
+            request_context=request_context,
         )
         data = parse_json_content(response.content)
         return CorrectionResult.model_validate(data)

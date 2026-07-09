@@ -10,9 +10,11 @@ from chatty_rest.api.deps import AppState
 from chatty_rest.config import Settings
 from chatty_rest.db.migrate import upgrade_head
 from chatty_rest.core.access_control import AccessControlService
+from chatty_rest.core.analytics import AnalyticsEventTracker
 from chatty_rest.core.message_service import MessageService
 from chatty_rest.core.redis_rate_limit import try_create_rate_limiter
 from chatty_rest.core.runtime_config import RuntimeConfig
+from chatty_rest.core.rollouts import FeatureRolloutService
 from chatty_rest.core.settings_service import SettingsService
 from chatty_rest.core.store import Store
 from chatty_rest.i18n.translator import Translator
@@ -51,6 +53,9 @@ def build_state(settings: Settings) -> AppState:
         runtime_config,
         redis_rate_limiter=try_create_rate_limiter(settings.redis_url),
     )
+    analytics = AnalyticsEventTracker(store)
+    rollouts = FeatureRolloutService(store, analytics)
+    rollouts.seed_system_flags()
     return AppState(
         settings=settings,
         store=store,
@@ -58,6 +63,8 @@ def build_state(settings: Settings) -> AppState:
         settings_service=settings_service,
         message_service=message_service,
         access_control=access_control,
+        analytics=analytics,
+        rollouts=rollouts,
         llm_provider=llm_provider,
         stt_provider=stt_provider,
         tts_provider=tts_provider,

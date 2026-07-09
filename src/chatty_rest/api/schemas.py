@@ -55,6 +55,9 @@ class ProcessMessageRequest(BaseModel):
     input_source: Literal["text", "voice"] = "text"
     stt_ms: int | None = None
     record_usage: bool = True
+    request_id: str | None = None
+    idempotency_key: str | None = None
+    caller_timeout_ms: int | None = None
 
 
 class MessageApiResponse(BaseModel):
@@ -64,9 +67,24 @@ class MessageApiResponse(BaseModel):
     tts_failed: bool = False
     timings: PipelineTimings = Field(default_factory=PipelineTimings)
     integration_errors: list[IntegrationErrorDetail] = Field(default_factory=list)
+    request_id: str | None = None
+    practice_turn_id: int | None = None
+    practice_turn_status: str | None = None
+    idempotent_replay: bool = False
+    replay_status: Literal["none", "retained", "expired"] = "none"
+    voice_degraded: bool = False
 
     @classmethod
-    def from_message_response(cls, response: MessageResponse) -> MessageApiResponse:
+    def from_message_response(
+        cls,
+        response: MessageResponse,
+        *,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        practice_turn_status: str | None = None,
+        idempotent_replay: bool = False,
+        replay_status: Literal["none", "retained", "expired"] | None = None,
+    ) -> MessageApiResponse:
         import base64
 
         audio_b64 = None
@@ -79,7 +97,55 @@ class MessageApiResponse(BaseModel):
             tts_failed=response.tts_failed,
             timings=response.timings,
             integration_errors=response.integration_errors,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            practice_turn_status=practice_turn_status,
+            idempotent_replay=idempotent_replay,
+            replay_status=replay_status
+            or ("retained" if idempotent_replay else "none"),
+            voice_degraded=response.tts_failed or response.voice_degraded,
         )
+
+
+class HealthResponse(BaseModel):
+    status: str
+    database: str | None = None
+
+
+class ReadinessDependencyStatus(BaseModel):
+    name: str
+    status: Literal["ready", "degraded", "missing", "skipped"]
+    required: bool = True
+    detail: str = ""
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ready", "degraded"]
+    ready: bool
+    checked_at: datetime
+    mode: Literal["compatibility", "production"] = "compatibility"
+    legacy_token_accepted: bool = True
+    missing_scoped_tokens: list[str] = Field(default_factory=list)
+    dependencies: list[ReadinessDependencyStatus]
+
+
+class AdminOperationalHealthResponse(BaseModel):
+    readiness: ReadinessResponse
+    architecture_health: dict[str, Any] = Field(default_factory=dict)
+    retention: dict[str, Any] = Field(default_factory=dict)
+    rollups: dict[str, Any] = Field(default_factory=dict)
+    data_sources: dict[str, Any] = Field(default_factory=dict)
+
+
+class RequestTraceResponse(BaseModel):
+    request_id: str
+    practice_turn: dict[str, Any] | None = None
+    usage_outcomes: list[dict[str, Any]] = Field(default_factory=list)
+    provider_events: list[dict[str, Any]] = Field(default_factory=list)
+    integration_errors: list[dict[str, Any]] = Field(default_factory=list)
+    analytics_events: list[dict[str, Any]] = Field(default_factory=list)
+    audit_entries: list[dict[str, Any]] = Field(default_factory=list)
+    sensitive_payloads_hidden: bool = True
 
 
 class TranscribeResponse(BaseModel):
@@ -87,6 +153,7 @@ class TranscribeResponse(BaseModel):
     latency_ms: int
     chat_id: int | None = None
     message_id: int | None = None
+    request_id: str | None = None
 
 
 class VoiceTranscriptionPut(BaseModel):
@@ -106,6 +173,15 @@ class ConfigPut(BaseModel):
     values: dict[str, str]
 
 
+class ConfigMetadataResponse(BaseModel):
+    items: list[dict[str, Any]]
+
+
+class AuditLogResponse(BaseModel):
+    entries: list[dict[str, Any]]
+    total: int
+
+
 class DashboardResponse(BaseModel):
     dau: int
     wau: int
@@ -116,7 +192,21 @@ class DashboardResponse(BaseModel):
     settings_distributions: dict[str, list[dict[str, Any]]]
     usage_mix: dict[str, int]
     retention: list[dict[str, Any]]
+    product_metrics: dict[str, Any] = Field(default_factory=dict)
     bot_private: bool
+
+
+class CostsResponse(BaseModel):
+    days: int
+    period_start: datetime
+    period_end: datetime
+    active_users: int
+    billable_users: int
+    billable_turns: int = 0
+    successful_practice_turns: int = 0
+    currency_totals: dict[str, float]
+    averages: dict[str, dict[str, float]]
+    providers: list[dict[str, Any]]
 
 
 class UserListResponse(BaseModel):
@@ -140,6 +230,114 @@ class IntegrationErrorsResponse(BaseModel):
     total: int
     step_totals: list[dict[str, Any]]
     grouped_stats: list[dict[str, Any]]
+    fallback_warnings: list[dict[str, Any]] = Field(default_factory=list)
+    architecture_health: dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalyticsEventCreate(BaseModel):
+    event_name: str
+    source_service: str
+    occurred_at: datetime | None = None
+    user_id: int | None = None
+    request_id: str | None = None
+    practice_turn_id: int | None = None
+    feature_key: str | None = None
+    experiment_key: str | None = None
+    variant_key: str | None = None
+    assignment_id: int | None = None
+    integration_error_id: int | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalyticsEventCreateResponse(BaseModel):
+    id: int
+    status: str = "ok"
+
+
+class AnalyticsEventsResponse(BaseModel):
+    events: list[dict[str, Any]]
+    total: int
+
+
+class FeatureEvaluationResponse(BaseModel):
+    feature_key: str
+    enabled: bool
+    variant_key: str | None = None
+    experiment_key: str | None = None
+    assignment_id: int | None = None
+    experiment_assignment_id: int | None = None
+    reason: str
+    bucket: int | None = None
+    tracking_context: dict[str, Any] = Field(default_factory=dict)
+
+
+class FeatureExposureCreate(BaseModel):
+    user_id: int
+    request_id: str | None = None
+    surface: str = "bot"
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FeatureExposureResponse(BaseModel):
+    exposure_id: int
+    decision: FeatureEvaluationResponse
+
+
+class FeatureFlagPut(BaseModel):
+    name: str
+    description: str = ""
+    enabled: bool = False
+    rollout_percentage: float = 0.0
+    targeting_rules: dict[str, Any] = Field(default_factory=dict)
+    default_variant_key: str | None = None
+    owner: str = "product"
+    assignment_salt: str = "default"
+
+
+class FeatureFlagsResponse(BaseModel):
+    flags: list[dict[str, Any]]
+
+
+class FeatureOverridesResponse(BaseModel):
+    overrides: list[dict[str, Any]]
+
+
+class FeatureOverridePut(BaseModel):
+    user_id: int
+    enabled: bool
+    variant_key: str | None = None
+    reason: str = ""
+
+
+class ExperimentPut(BaseModel):
+    feature_key: str
+    name: str
+    primary_metric_key: str
+    description: str = ""
+    status: str = "draft"
+    eligibility_rules: dict[str, Any] = Field(default_factory=dict)
+    primary_event_name: str | None = None
+    guardrail_metrics: list[Any] = Field(default_factory=list)
+    owner: str = "product"
+    assignment_salt: str = "default"
+
+
+class ExperimentVariantPut(BaseModel):
+    name: str
+    weight: float
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExperimentsResponse(BaseModel):
+    experiments: list[dict[str, Any]]
+
+
+class ExperimentVariantsResponse(BaseModel):
+    variants: list[dict[str, Any]]
+
+
+class ExperimentReportResponse(BaseModel):
+    variants: list[dict[str, Any]]
 
 
 class BotMetaResponse(BaseModel):
@@ -173,4 +371,14 @@ class RuntimeConfigResponse(BaseModel):
     tts_provider: str
     tts_model: str
     tts_voice: str
+    llm_timeout_seconds: float
+    stt_timeout_seconds: float
+    tts_timeout_seconds: float
+    practice_turn_max_budget_ms: int
+    practice_turn_min_fallback_budget_ms: int
+    practice_turn_min_tts_budget_ms: int
+    max_message_chars: int
+    max_voice_bytes: int
+    max_transcript_chars: int
+    max_reply_audio_bytes: int
     admin_telegram_ids: str

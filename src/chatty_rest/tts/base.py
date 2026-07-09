@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TYPE_CHECKING
+if TYPE_CHECKING:
+    from chatty_rest.core.request_context import RequestContext
 
 
 @dataclass
@@ -18,6 +20,9 @@ class TTSProvider(Protocol):
         *,
         user_id: int | None = None,
         speed: float = 1.0,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> SynthesisResult: ...
 
 

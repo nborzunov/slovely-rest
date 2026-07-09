@@ -8,6 +8,7 @@ import traceback
 
 from chatty_rest.constants import InputSource, voice_speed_value
 from chatty_rest.config import Settings
+from chatty_rest.core.request_context import RequestContext
 from chatty_rest.core.runtime_config import RuntimeConfig
 from chatty_rest.core.store import Store
 from chatty_rest.llm.base import LLMProvider, LLMProviderError
@@ -56,11 +57,15 @@ class MessageService:
         timings: PipelineTimings,
         *,
         input_source: InputSource,
+        request_context: RequestContext | None = None,
     ) -> None:
         logger.info(
-            "pipeline timings user_id=%s input_source=%s stt_ms=%s correction_ms=%s "
-            "conversation_ms=%s tts_ms=%s total_ms=%s",
+            "pipeline timings user_id=%s request_id=%s practice_turn_id=%s "
+            "input_source=%s stt_ms=%s correction_ms=%s conversation_ms=%s "
+            "tts_ms=%s total_ms=%s",
             user_id,
+            request_context.request_id if request_context else "",
+            request_context.practice_turn_id if request_context else "",
             input_source,
             timings.stt_ms,
             timings.correction_ms,
@@ -79,6 +84,7 @@ class MessageService:
         *,
         stt_ms: int | None = None,
         on_correction_ready: CorrectionReadyCallback | None = None,
+        request_context: RequestContext | None = None,
     ) -> MessageResponse:
         if self._runtime_config is not None:
             self._store.set_history_limit(self._runtime_config.history_limit)
@@ -99,6 +105,7 @@ class MessageService:
                 previous_assistant_message=previous_assistant_message,
                 user_id=user_id,
                 input_source=input_source,
+                request_context=request_context,
             )
             correction = filter_punctuation_mistakes(correction)
             filtered = filter_mistakes_by_mode(correction, correction_mode)
@@ -116,6 +123,7 @@ class MessageService:
                 history=history,
                 topic_description=effective_topic_description(user_settings),
                 user_id=user_id,
+                request_context=request_context,
             )
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             return reply, elapsed_ms
@@ -130,7 +138,13 @@ class MessageService:
             reply, timings.conversation_ms = await run_conversation()
             if user_settings.reply_mode == "voice" and self._tts_provider is not None:
                 tts_task = asyncio.create_task(
-                    self._synthesize_reply(user_id, user_settings, reply, response)
+                    self._synthesize_reply(
+                        user_id,
+                        user_settings,
+                        reply,
+                        response,
+                        request_context=request_context,
+                    )
                 )
 
         async def finish_correction() -> None:
@@ -152,7 +166,12 @@ class MessageService:
         if tts_task is not None:
             await tts_task
 
-        self._log_pipeline_timings(user_id, timings, input_source=input_source)
+        self._log_pipeline_timings(
+            user_id,
+            timings,
+            input_source=input_source,
+            request_context=request_context,
+        )
         return response
 
     async def _synthesize_reply(
@@ -161,15 +180,38 @@ class MessageService:
         user_settings: UserSettings,
         reply: str,
         response: MessageResponse,
+        *,
+        request_context: RequestContext | None = None,
     ) -> None:
         if self._tts_provider is None:
             return
+        if request_context is not None:
+            remaining = request_context.remaining_ms()
+            min_tts = (
+                self._runtime_config.practice_turn_min_tts_budget_ms
+                if self._runtime_config is not None
+                else self._settings.practice_turn_min_tts_budget_ms
+            )
+            if remaining is not None and remaining < min_tts:
+                logger.warning(
+                    "Skipping voice synthesis (TTS) because remaining budget %sms is below min TTS threshold %sms",
+                    remaining,
+                    min_tts,
+                )
+                response.voice_degraded = True
+                response.timings.tts_ms = 0
+                return
         started = time.perf_counter()
         try:
             synthesis = await self._tts_provider.synthesize(
                 reply,
                 user_id=user_id,
                 speed=voice_speed_value(user_settings.voice_speed),
+                request_id=request_context.request_id if request_context else None,
+                practice_turn_id=request_context.practice_turn_id
+                if request_context
+                else None,
+                request_context=request_context,
             )
             response.reply_audio = synthesis.audio
         except TTSProviderError as exc:
@@ -188,6 +230,8 @@ class MessageService:
         self,
         user_id: int,
         user_settings: UserSettings,
+        *,
+        request_context: RequestContext | None = None,
     ) -> MessageResponse:
         if user_settings.pronouns is None:
             raise ValueError("pronouns_not_set")
@@ -200,15 +244,27 @@ class MessageService:
             pronouns=user_settings.pronouns,
             topic_description=effective_topic_description(user_settings),
             user_id=user_id,
+            request_context=request_context,
         )
         timings.conversation_ms = int((time.perf_counter() - started) * 1000)
 
         self._store.append_history(user_id, "assistant", opener)
         response = MessageResponse(reply=opener, timings=timings)
         if user_settings.reply_mode == "voice" and self._tts_provider is not None:
-            await self._synthesize_reply(user_id, user_settings, opener, response)
+            await self._synthesize_reply(
+                user_id,
+                user_settings,
+                opener,
+                response,
+                request_context=request_context,
+            )
 
-        self._log_pipeline_timings(user_id, timings, input_source="text")
+        self._log_pipeline_timings(
+            user_id,
+            timings,
+            input_source="text",
+            request_context=request_context,
+        )
         return response
 
     async def handle_user_message_safe(
@@ -218,10 +274,17 @@ class MessageService:
         user_settings: UserSettings,
         correction_mode: str,
         input_source: InputSource = "text",
+        *,
+        request_context: RequestContext | None = None,
     ) -> MessageResponse:
         try:
             return await self.handle_user_message(
-                user_id, text, user_settings, correction_mode, input_source
+                user_id,
+                text,
+                user_settings,
+                correction_mode,
+                input_source,
+                request_context=request_context,
             )
         except LLMProviderError:
             raise

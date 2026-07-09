@@ -63,10 +63,14 @@ class RuntimeSTTProvider:
         language: str = "sl",
         user_id: int | None = None,
         previous_assistant_message: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> TranscriptionResult:
         return await self._delegate().transcribe(
             audio_bytes,
             language=language,
             user_id=user_id,
             previous_assistant_message=previous_assistant_message,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )

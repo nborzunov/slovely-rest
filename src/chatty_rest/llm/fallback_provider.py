@@ -4,7 +4,11 @@ import asyncio
 import logging
 import traceback
 from collections.abc import Awaitable, Callable
-from typing import Any
+from datetime import datetime, timezone
+from typing import Any, TYPE_CHECKING
+if TYPE_CHECKING:
+    from chatty_rest.core.request_context import RequestContext
+    from chatty_rest.core.runtime_config import RuntimeConfig
 
 from chatty_rest.config import Settings
 from chatty_rest.core.store import Store
@@ -26,6 +30,7 @@ class FallbackLLMProvider:
         fallback_name: str,
         store: Store,
         settings: Settings,
+        runtime_config: RuntimeConfig | None = None,
         max_primary_retries: int = 2,
     ) -> None:
         self._primary = primary
@@ -34,6 +39,7 @@ class FallbackLLMProvider:
         self._fallback_name = fallback_name
         self._store = store
         self._settings = settings
+        self._runtime_config = runtime_config
         self._max_primary_retries = max_primary_retries
         self._admin_notifier: AdminNotifier | None = None
 
@@ -49,6 +55,8 @@ class FallbackLLMProvider:
         exc: BaseException,
         traceback_text: str,
         details: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         self._store.log_integration_error(
             user_id=user_id,
@@ -58,6 +66,8 @@ class FallbackLLMProvider:
             error_message=str(exc),
             traceback_text=traceback_text,
             details=details,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
 
     async def _notify_fallback(
@@ -87,6 +97,9 @@ class FallbackLLMProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> LLMResponse:
         last_exc: BaseException | None = None
         attempts = 0
@@ -99,6 +112,9 @@ class FallbackLLMProvider:
                     json_mode=json_mode,
                     user_id=user_id,
                     pass_type=pass_type,
+                    request_id=request_id,
+                    practice_turn_id=practice_turn_id,
+                    request_context=request_context,
                 )
             except LLMProviderError as exc:
                 last_exc = exc
@@ -115,7 +131,27 @@ class FallbackLLMProvider:
             exc=last_exc,
             traceback_text=tb,
             details=f"primary_failed_after={attempts}_attempts",
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
+
+        if request_context is not None:
+            remaining = request_context.remaining_ms()
+            min_fallback = (
+                self._runtime_config.practice_turn_min_fallback_budget_ms
+                if self._runtime_config is not None
+                else self._settings.practice_turn_min_fallback_budget_ms
+            )
+            if remaining is not None and remaining < min_fallback:
+                logger.warning(
+                    "Skipping fallback provider work: remaining budget %sms is below minimum fallback threshold %sms",
+                    remaining,
+                    min_fallback,
+                )
+                raise LLMProviderError(
+                    "Remaining budget is too low to run fallback provider.",
+                    retryable=False,
+                ) from last_exc
 
         try:
             response = await self._fallback.complete(
@@ -124,6 +160,9 @@ class FallbackLLMProvider:
                 json_mode=json_mode,
                 user_id=user_id,
                 pass_type=pass_type,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                request_context=request_context,
             )
         except LLMProviderError as fallback_exc:
             self._log_error(
@@ -133,21 +172,28 @@ class FallbackLLMProvider:
                 exc=fallback_exc,
                 traceback_text=traceback.format_exc(),
                 details=f"fallback_after_{self._primary_name}",
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
             )
             raise fallback_exc from last_exc
 
-        self._store.log_integration_error(
-            user_id=user_id,
-            step="llm_fallback",
-            provider=self._fallback_name,
-            error_type="FallbackUsed",
-            error_message=(
-                f"{self._primary_name} failed after {attempts} attempts; "
-                f"used {self._fallback_name} for {pass_type or 'llm'}"
-            ),
-            traceback_text=tb,
-            details=f"primary={self._primary_name};pass_type={pass_type}",
-        )
+        try:
+            self._store.insert_analytics_event(
+                event_name="provider.fallback",
+                occurred_at=datetime.now(timezone.utc),
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                metadata={
+                    "step": pass_type or "llm",
+                    "primary_provider": self._primary_name,
+                    "fallback_provider": self._fallback_name,
+                    "attempts": attempts,
+                },
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Provider fallback analytics event tracking failed")
         await self._notify_fallback(
             user_id=user_id,
             pass_type=pass_type,
@@ -172,6 +218,8 @@ class FallbackLLMProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> LLMResponse:
         return asyncio.run(
             self.complete(
@@ -180,5 +228,7 @@ class FallbackLLMProvider:
                 json_mode=json_mode,
                 user_id=user_id,
                 pass_type=pass_type,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
             )
         )

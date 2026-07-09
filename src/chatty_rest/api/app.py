@@ -1,22 +1,56 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
 
 from chatty_rest.api.auth import require_api_token
 from chatty_rest.api.deps import AppState, get_state
 from chatty_rest.api.schemas import (
     AccessResponse,
+    AnalyticsEventCreate,
+    AnalyticsEventCreateResponse,
+    AnalyticsEventsResponse,
+    AuditLogResponse,
     BanRequest,
     BotMetaResponse,
+    ConfigMetadataResponse,
     ConfigPut,
+    CostsResponse,
     DashboardResponse,
+    ExperimentReportResponse,
+    ExperimentsResponse,
+    ExperimentPut,
+    ExperimentVariantPut,
+    ExperimentVariantsResponse,
+    FeatureFlagPut,
+    FeatureFlagsResponse,
+    FeatureEvaluationResponse,
+    FeatureExposureCreate,
+    FeatureExposureResponse,
+    FeatureOverridePut,
+    FeatureOverridesResponse,
+    AdminOperationalHealthResponse,
+    HealthResponse,
     IntegrationErrorsResponse,
     MessageApiResponse,
     ProcessMessageRequest,
+    ReadinessDependencyStatus,
+    ReadinessResponse,
+    RequestTraceResponse,
     RuntimeConfigResponse,
     SettingsPatch,
     SttReportCreate,
@@ -28,8 +62,16 @@ from chatty_rest.api.schemas import (
     VoiceTranscriptionPut,
 )
 from chatty_rest.constants import PENDING_AWAITING_CUSTOM_TOPIC
+from chatty_rest.core.config_metadata import SECRET_CONFIG_KEYS, validate_config_value
+from chatty_rest.core.costs import build_cost_report
+from chatty_rest.core.request_context import RequestContext
 from chatty_rest.core.runtime_config import RuntimeConfig
-from chatty_rest.models import UsageEventType, UserSettings
+from chatty_rest.models import (
+    CorrectionResult,
+    PipelineTimings,
+    UsageEventType,
+    UserSettings,
+)
 from chatty_rest.stt.base import STTProviderError
 
 logger = logging.getLogger(__name__)
@@ -91,7 +133,269 @@ def _runtime_snapshot(rc: RuntimeConfig) -> RuntimeConfigResponse:
         tts_provider=rc.tts_provider,
         tts_model=rc.tts_model,
         tts_voice=rc.tts_voice,
+        llm_timeout_seconds=rc.llm_timeout_seconds,
+        stt_timeout_seconds=rc.stt_timeout_seconds,
+        tts_timeout_seconds=rc.tts_timeout_seconds,
+        practice_turn_max_budget_ms=rc.practice_turn_max_budget_ms,
+        practice_turn_min_fallback_budget_ms=rc.practice_turn_min_fallback_budget_ms,
+        practice_turn_min_tts_budget_ms=rc.practice_turn_min_tts_budget_ms,
+        max_message_chars=rc.max_message_chars,
+        max_voice_bytes=rc.max_voice_bytes,
+        max_transcript_chars=rc.max_transcript_chars,
+        max_reply_audio_bytes=rc.max_reply_audio_bytes,
         admin_telegram_ids=",".join(str(i) for i in sorted(rc.admin_telegram_ids)),
+    )
+
+
+def _track_event(
+    state: AppState,
+    *,
+    event_name: str,
+    source_service: str,
+    user_id: int | None = None,
+    request_id: str | None = None,
+    practice_turn_id: int | None = None,
+    feature_key: str | None = None,
+    experiment_key: str | None = None,
+    variant_key: str | None = None,
+    assignment_id: int | None = None,
+    integration_error_id: int | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    try:
+        state.analytics.track(
+            event_name=event_name,
+            source_service=source_service,
+            user_id=user_id,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            feature_key=feature_key,
+            experiment_key=experiment_key,
+            variant_key=variant_key,
+            assignment_id=assignment_id,
+            integration_error_id=integration_error_id,
+            metadata=metadata or {},
+        )
+    except Exception:  # noqa: BLE001
+        logger.exception("Analytics event tracking failed for %s", event_name)
+
+
+def _settings_patch_key(patch: SettingsPatch) -> str | None:
+    for key, value in patch.model_dump().items():
+        if value is not None:
+            return key
+    return None
+
+
+def _apply_response_limits(response, rc: RuntimeConfig) -> None:
+    if response.reply_audio and len(response.reply_audio) > rc.max_reply_audio_bytes:
+        response.reply_audio = None
+        response.tts_failed = True
+
+
+def _latency_bucket(latency_ms: int | None) -> str:
+    if latency_ms is None:
+        return "unknown"
+    if latency_ms < 2_000:
+        return "lt_2s"
+    if latency_ms < 5_000:
+        return "2s_5s"
+    if latency_ms < 10_000:
+        return "5s_10s"
+    return "gte_10s"
+
+
+def _retained_until_for_replay(state: AppState) -> datetime:
+    retention_days = 7
+    try:
+        for policy in state.store.list_retention_policies():
+            if policy["category"] == "practice_replay_summaries":
+                retention_days = int(policy["retention_days"])
+                break
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not read replay retention policy; using default")
+    return datetime.now(timezone.utc) + timedelta(days=retention_days)
+
+
+def _response_from_replay_summary(
+    summary: dict,
+    *,
+    request_id: str,
+    practice_turn_id: int,
+    practice_turn_status: str,
+) -> MessageApiResponse:
+    correction = None
+    correction_payload = summary.get("correction_payload") or {}
+    if correction_payload.get("original") and correction_payload.get("corrected"):
+        correction = CorrectionResult.model_validate(correction_payload)
+    timings = PipelineTimings.model_validate(summary.get("timings") or {})
+    degradation = summary.get("tts_degradation_state")
+    return MessageApiResponse(
+        correction=correction,
+        reply=summary.get("reply_text") or summary.get("safe_fallback_text") or "",
+        tts_failed=bool(degradation and degradation != "none"),
+        timings=timings,
+        request_id=request_id,
+        practice_turn_id=practice_turn_id,
+        practice_turn_status=practice_turn_status,
+        idempotent_replay=True,
+        replay_status="retained",
+        voice_degraded=bool(degradation and degradation != "none"),
+    )
+
+
+def _feature_decision_response(decision) -> FeatureEvaluationResponse:
+    return FeatureEvaluationResponse(
+        feature_key=decision.feature_key,
+        enabled=decision.enabled,
+        variant_key=decision.variant_key,
+        experiment_key=decision.experiment_key,
+        assignment_id=decision.assignment_id,
+        experiment_assignment_id=decision.experiment_assignment_id,
+        reason=decision.reason,
+        bucket=decision.bucket,
+        tracking_context=decision.tracking_context,
+    )
+
+
+def _dependency_status(
+    name: str,
+    status: str,
+    *,
+    required: bool = True,
+    detail: str = "",
+) -> ReadinessDependencyStatus:
+    return ReadinessDependencyStatus(
+        name=name,
+        status=status,  # type: ignore[arg-type]
+        required=required,
+        detail=detail,
+    )
+
+
+def _build_readiness_response(state: AppState) -> ReadinessResponse:
+    dependencies: list[ReadinessDependencyStatus] = []
+
+    try:
+        with state.store._connect() as conn:  # noqa: SLF001
+            conn.execute("SELECT 1")
+        dependencies.append(_dependency_status("postgresql", "ready"))
+    except Exception as exc:  # noqa: BLE001
+        dependencies.append(_dependency_status("postgresql", "degraded", detail=str(exc)))
+
+    try:
+        with state.store._connect() as conn:  # noqa: SLF001
+            row = conn.execute(
+                "SELECT version_num FROM alembic_version ORDER BY version_num DESC LIMIT 1"
+            ).fetchone()
+        dependencies.append(
+            _dependency_status(
+                "migrations",
+                "ready" if row else "missing",
+                detail=str(row["version_num"]) if row else "missing alembic_version",
+            )
+        )
+    except Exception as exc:  # noqa: BLE001
+        dependencies.append(_dependency_status("migrations", "degraded", detail=str(exc)))
+
+    settings = state.settings
+    missing_tokens = [
+        name
+        for name, value in (
+            ("telegram", settings.telegram_rest_api_token),
+            ("admin", settings.admin_rest_api_token),
+            ("worker", settings.worker_rest_api_token),
+        )
+        if not value
+    ]
+    dependencies.append(
+        _dependency_status(
+            "scoped_service_tokens",
+            "missing" if missing_tokens else "ready",
+            required=False,
+            detail=", ".join(missing_tokens) if missing_tokens else "configured",
+        )
+    )
+    dependencies.append(
+        _dependency_status(
+            "redis",
+            "ready" if settings.redis_url else "skipped",
+            required=False,
+            detail="configured" if settings.redis_url else "not required for this topology",
+        )
+    )
+
+    stt_provider = state.runtime_config.stt_provider
+    if stt_provider == "remote":
+        if not settings.stt_remote_url:
+            dependencies.append(
+                _dependency_status(
+                    "stt_worker",
+                    "missing",
+                    detail="STT_REMOTE_URL is not configured",
+                )
+            )
+        else:
+            import httpx
+            try:
+                with httpx.Client(timeout=2.0) as client:
+                    resp = client.get(f"{settings.stt_remote_url.rstrip('/')}/health")
+                    if resp.status_code == 200:
+                        dependencies.append(
+                            _dependency_status(
+                                "stt_worker",
+                                "ready",
+                                detail=f"remote worker healthy: {settings.stt_remote_url}",
+                            )
+                        )
+                    else:
+                        dependencies.append(
+                            _dependency_status(
+                                "stt_worker",
+                                "degraded",
+                                detail=f"remote worker returned status code {resp.status_code}",
+                            )
+                        )
+            except Exception as exc:
+                dependencies.append(
+                    _dependency_status(
+                        "stt_worker",
+                        "degraded",
+                        detail=f"remote worker unreachable: {exc}",
+                    )
+                )
+    elif stt_provider == "local":
+        dependencies.append(
+            _dependency_status(
+                "stt_worker",
+                "ready" if settings.stt_local_enabled else "missing",
+                detail=settings.stt_local_model
+                if settings.stt_local_enabled
+                else "local STT is selected but disabled",
+            )
+        )
+    else:
+        dependencies.append(
+            _dependency_status(
+                "stt_worker",
+                "ready",
+                required=False,
+                detail=f"{stt_provider} provider",
+            )
+        )
+
+    ready = all(
+        dep.status == "ready" or not dep.required
+        for dep in dependencies
+    )
+    return ReadinessResponse(
+        status="ready" if ready else "degraded",
+        ready=ready,
+        checked_at=datetime.now(timezone.utc),
+        mode="compatibility",
+        legacy_token_accepted=True,
+        missing_scoped_tokens=missing_tokens,
+        dependencies=dependencies,
     )
 
 
@@ -155,15 +459,19 @@ def create_app(state: AppState) -> FastAPI:
     app = FastAPI(title="Chatty REST API", version="0.4.0", lifespan=lifespan)
     app.state.chatty = state
 
-    @app.get("/health")
-    async def health() -> dict[str, str]:
-        try:
-            with state.store._connect() as conn:  # noqa: SLF001
-                conn.execute("SELECT 1")
-            return {"status": "ok", "database": "ok"}
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Health check failed")
-            return {"status": "degraded", "database": str(exc)}
+    @app.get("/health", response_model=HealthResponse)
+    async def health() -> HealthResponse:
+        return HealthResponse(status="ok")
+
+    @app.get("/ready", response_model=ReadinessResponse)
+    async def readiness(
+        response: Response,
+        s: AppState = Depends(get_state),
+    ) -> ReadinessResponse:
+        result = _build_readiness_response(s)
+        if not result.ready:
+            response.status_code = 503
+        return result
 
     v1 = APIRouter(dependencies=[Depends(require_api_token)])
 
@@ -178,9 +486,20 @@ def create_app(state: AppState) -> FastAPI:
         body: UpsertUserRequest,
         s: AppState = Depends(get_state),
     ):
-        return s.store.upsert_user(
+        user = s.store.upsert_user(
             user_id, username=body.username, first_name=body.first_name
         )
+        _track_event(
+            s,
+            event_name="user.seen",
+            source_service="chatty-telegram",
+            user_id=user_id,
+            metadata={
+                "username_present": body.username is not None,
+                "first_name_present": body.first_name is not None,
+            },
+        )
+        return user
 
     @v1.get("/users/{user_id}/access", response_model=AccessResponse)
     async def check_access(
@@ -205,7 +524,23 @@ def create_app(state: AppState) -> FastAPI:
         s: AppState = Depends(get_state),
     ) -> UserSettings:
         try:
-            return _apply_settings_patch(s, user_id, body)
+            before = s.settings_service.get_settings(user_id)
+            updated = _apply_settings_patch(s, user_id, body)
+            key = _settings_patch_key(body)
+            if key:
+                _track_event(
+                    s,
+                    event_name="settings.changed",
+                    source_service="chatty-telegram",
+                    user_id=user_id,
+                    metadata={
+                        "setting_key": key,
+                        "old_value": str(getattr(before, key, "")),
+                        "new_value": str(getattr(updated, key, "")),
+                        "source": "api",
+                    },
+                )
+            return updated
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -221,12 +556,93 @@ def create_app(state: AppState) -> FastAPI:
         user_id: int = Query(...),
         s: AppState = Depends(get_state),
     ) -> MessageApiResponse:
+        if len(body.text) > s.runtime_config.max_message_chars:
+            raise HTTPException(status_code=413, detail="Message text too large")
+        request_id = body.request_id or uuid.uuid4().hex
+        idempotency_key = body.idempotency_key or request_id
+        max_budget = s.runtime_config.practice_turn_max_budget_ms
+        caller_timeout = body.caller_timeout_ms
+        composed_budget = (
+            min(caller_timeout, max_budget)
+            if caller_timeout is not None and caller_timeout > 0
+            else max_budget
+        )
+        request_context = RequestContext.for_operation(
+            request_id=request_id,
+            operation="practice_message",
+            caller="rest-client",
+            user_id=user_id,
+            caller_timeout_ms=composed_budget,
+        )
+        practice_turn_id: int | None = None
+        idempotent_replay = False
+        practice_turn_status: str | None = None
         user = s.store.get_user(user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="User not found")
-        access = s.access_control.check_billable(user)
-        if not access.allowed:
-            raise HTTPException(status_code=403, detail=access.reason)
+        if body.record_usage:
+            event: UsageEventType = (
+                "voice_message" if body.input_source == "voice" else "message"
+            )
+            admission = s.access_control.admit_billable_usage(
+                user,
+                event,
+                input_source=body.input_source,
+                request_id=request_id,
+                idempotency_key=idempotency_key,
+            )
+            practice_turn_id = int(admission["id"])
+            request_context.practice_turn_id = practice_turn_id
+            idempotent_replay = bool(admission.get("idempotent_replay"))
+            practice_turn_status = str(admission["status"])
+            if not admission.get("allowed"):
+                if idempotent_replay and practice_turn_status in {
+                    "completed",
+                    "degraded",
+                    "failed",
+                    "refunded",
+                }:
+                    replay = s.store.get_practice_replay_summary(
+                        practice_turn_id=practice_turn_id,
+                        only_retained=True,
+                    )
+                    if replay is not None:
+                        return _response_from_replay_summary(
+                            replay,
+                            request_id=request_id,
+                            practice_turn_id=practice_turn_id,
+                            practice_turn_status=practice_turn_status,
+                        )
+                    return MessageApiResponse(
+                        request_id=request_id,
+                        practice_turn_id=practice_turn_id,
+                        practice_turn_status=practice_turn_status,
+                        idempotent_replay=True,
+                        replay_status="expired",
+                    )
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "reason": admission.get("reason", "rate_limited"),
+                        "reset_at": admission.get("reset_at"),
+                        "limit_window": admission.get("limit_window"),
+                        "request_id": request_id,
+                        "practice_turn_id": practice_turn_id,
+                    },
+                )
+            _track_event(
+                s,
+                event_name="practice.admitted",
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                metadata={"input_source": body.input_source, "status": "admitted"},
+            )
+        else:
+            access = s.access_control.check_billable(user)
+            if not access.allowed:
+                raise HTTPException(status_code=403, detail=access.reason)
         settings = s.settings_service.get_settings(user_id)
         correction_mode = s.settings_service.effective_correction_mode(settings)
         if body.correction_mode:
@@ -239,28 +655,144 @@ def create_app(state: AppState) -> FastAPI:
                 correction_mode,
                 input_source=body.input_source,
                 stt_ms=body.stt_ms,
+                request_context=request_context,
             )
         except Exception as exc:
             logger.exception("Message pipeline failed for user %s", user_id)
+            if practice_turn_id is not None:
+                s.store.update_practice_turn_outcome(
+                    practice_turn_id,
+                    status="failed",
+                    latency_ms=None,
+                    error_type=type(exc).__name__,
+                )
+                s.store.upsert_practice_replay_summary(
+                    practice_turn_id=practice_turn_id,
+                    request_id=request_id,
+                    user_id=user_id,
+                    status="failed",
+                    safe_fallback_text="Practice request failed before a reply was available.",
+                    metadata={"error_type": type(exc).__name__},
+                    retained_until=_retained_until_for_replay(s),
+                )
+                _track_event(
+                    s,
+                    event_name="practice.outcome",
+                    source_service="chatty-rest",
+                    user_id=user_id,
+                    request_id=request_id,
+                    practice_turn_id=practice_turn_id,
+                    metadata={
+                        "input_source": body.input_source,
+                        "status": "failed",
+                        "latency_bucket": "unknown",
+                        "error_type": type(exc).__name__,
+                    },
+                )
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        if body.record_usage:
-            event: UsageEventType = (
-                "voice_message" if body.input_source == "voice" else "message"
+        _apply_response_limits(response, s.runtime_config)
+        if practice_turn_id is not None:
+            is_degraded = response.tts_failed or response.voice_degraded
+            practice_turn_status = "degraded" if is_degraded else "completed"
+            s.store.update_practice_turn_outcome(
+                practice_turn_id,
+                status=practice_turn_status,
+                latency_ms=response.timings.total_ms,
+                correction_succeeded=response.correction is not None,
+                tts_succeeded=not is_degraded,
             )
-            s.access_control.record_billable_usage(user_id, event)
-        return MessageApiResponse.from_message_response(response)
+            s.store.upsert_practice_replay_summary(
+                practice_turn_id=practice_turn_id,
+                request_id=request_id,
+                user_id=user_id,
+                status=practice_turn_status,
+                reply_text=response.reply,
+                correction_payload=response.correction.model_dump(mode="json")
+                if response.correction
+                else {},
+                tts_degradation_state="tts_failed" if response.tts_failed else ("timeout_degraded" if response.voice_degraded else "none"),
+                timings=response.timings.model_dump(mode="json"),
+                metadata={"input_source": body.input_source},
+                retained_until=_retained_until_for_replay(s),
+            )
+            _track_event(
+                s,
+                event_name="practice.outcome",
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                metadata={
+                    "input_source": body.input_source,
+                    "status": practice_turn_status,
+                    "latency_bucket": _latency_bucket(response.timings.total_ms),
+                    "latency_ms": response.timings.total_ms,
+                    "correction_succeeded": response.correction is not None,
+                    "tts_succeeded": not is_degraded,
+                },
+            )
+        _track_event(
+            s,
+            event_name="message.sent",
+            source_service="chatty-rest",
+            user_id=user_id,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            metadata={
+                "input_source": body.input_source,
+                "record_usage": body.record_usage,
+                "stt_ms": body.stt_ms,
+                "correction_mode": correction_mode,
+            },
+        )
+        if response.timings.correction_ms is not None:
+            _track_event(
+                s,
+                event_name="correction.completed",
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                metadata={
+                    "model": "",
+                    "latency_ms": response.timings.correction_ms,
+                    "mistake_count": len(response.correction.mistakes)
+                    if response.correction
+                    else 0,
+                    "status": "ok",
+                },
+            )
+        return MessageApiResponse.from_message_response(
+            response,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            practice_turn_status=practice_turn_status,
+            idempotent_replay=idempotent_replay,
+        )
 
     @v1.post("/messages/opener", response_model=MessageApiResponse)
     async def generate_opener(
         user_id: int = Query(...),
         s: AppState = Depends(get_state),
     ) -> MessageApiResponse:
+        request_id = uuid.uuid4().hex
+        request_context = RequestContext.for_operation(
+            request_id=request_id,
+            operation="conversation_opener",
+            caller="rest-client",
+            user_id=user_id,
+        )
         settings = s.settings_service.get_settings(user_id)
         try:
-            response = await s.message_service.generate_opener(user_id, settings)
+            response = await s.message_service.generate_opener(
+                user_id,
+                settings,
+                request_context=request_context,
+            )
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        return MessageApiResponse.from_message_response(response)
+        _apply_response_limits(response, s.runtime_config)
+        return MessageApiResponse.from_message_response(response, request_id=request_id)
 
     @v1.post("/voice/transcribe", response_model=TranscribeResponse)
     async def transcribe_voice(
@@ -268,10 +800,14 @@ def create_app(state: AppState) -> FastAPI:
         chat_id: int | None = Query(None),
         message_id: int | None = Query(None),
         voice_file_id: str | None = Query(None),
+        request_id: str | None = Query(None),
         file: UploadFile = File(...),
         s: AppState = Depends(get_state),
     ) -> TranscribeResponse:
+        request_id = request_id or uuid.uuid4().hex
         audio_bytes = await file.read()
+        if len(audio_bytes) > s.runtime_config.max_voice_bytes:
+            raise HTTPException(status_code=413, detail="Voice payload too large")
         previous = s.store.get_last_assistant_message(user_id)
         try:
             result = await s.stt_provider.transcribe(
@@ -279,9 +815,12 @@ def create_app(state: AppState) -> FastAPI:
                 language="sl",
                 user_id=user_id,
                 previous_assistant_message=previous,
+                request_id=request_id,
             )
         except STTProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if len(result.text) > s.runtime_config.max_transcript_chars:
+            raise HTTPException(status_code=413, detail="Transcript too large")
         if chat_id is not None and message_id is not None and voice_file_id:
             s.store.put_voice_transcript_meta(
                 chat_id=chat_id,
@@ -290,11 +829,26 @@ def create_app(state: AppState) -> FastAPI:
                 transcript_text=result.text,
                 voice_file_id=voice_file_id,
             )
+        _track_event(
+            s,
+            event_name="voice.transcribed",
+            source_service="chatty-rest",
+            user_id=user_id,
+            metadata={
+                "latency_ms": result.latency_ms,
+                "provider": s.runtime_config.stt_provider,
+                "model": s.runtime_config.stt_model
+                if s.runtime_config.stt_provider != "local"
+                else s.runtime_config.stt_local_model,
+                "audio_size": len(audio_bytes),
+            },
+        )
         return TranscribeResponse(
             text=result.text,
             latency_ms=result.latency_ms,
             chat_id=chat_id,
             message_id=message_id,
+            request_id=request_id,
         )
 
     @v1.put("/voice-replies/{chat_id}/{message_id}/transcription")
@@ -349,8 +903,16 @@ def create_app(state: AppState) -> FastAPI:
             settings_distributions=distributions,
             usage_mix=s.store.usage_event_mix(7),
             retention=s.store.retention_cohorts(30),
+            product_metrics=s.store.product_metrics(30),
             bot_private=s.runtime_config.bot_private,
         )
+
+    @v1.get("/admin/costs", response_model=CostsResponse)
+    async def admin_costs(
+        days: int = 30,
+        s: AppState = Depends(get_state),
+    ) -> CostsResponse:
+        return CostsResponse(**await build_cost_report(s.settings, s.store, days=days))
 
     @v1.get("/admin/users", response_model=UserListResponse)
     async def admin_users(
@@ -403,13 +965,78 @@ def create_app(state: AppState) -> FastAPI:
     @v1.put("/config")
     async def put_config(body: ConfigPut, s: AppState = Depends(get_state)) -> dict[str, str]:
         for key, value in body.values.items():
-            s.store.set_config(key, value)
+            if key in SECRET_CONFIG_KEYS:
+                raise HTTPException(status_code=400, detail=f"Secret config key rejected: {key}")
+            metadata = s.store.get_config_metadata(key)
+            if metadata is None:
+                raise HTTPException(status_code=400, detail=f"Unknown config key: {key}")
+            try:
+                validated = validate_config_value(metadata, value)
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            old_value = s.store.get_config(key)
+            s.store.set_config(key, validated)
+            s.store.insert_audit_log(
+                actor="admin",
+                action="config.updated",
+                target_type="config",
+                target_key=key,
+                old_value_summary={"value": old_value},
+                new_value_summary={"value": validated},
+                source="api",
+            )
+            _track_event(
+                s,
+                event_name="admin.config.updated",
+                source_service="chatty-admin",
+                metadata={"key": key, "source": "api"},
+            )
         s.runtime_config.invalidate()
         return s.store.get_all_config()
+
+    @v1.get("/config/metadata", response_model=ConfigMetadataResponse)
+    async def get_config_metadata(
+        s: AppState = Depends(get_state),
+    ) -> ConfigMetadataResponse:
+        return ConfigMetadataResponse(items=s.store.list_config_metadata())
 
     @v1.get("/admin/runtime", response_model=RuntimeConfigResponse)
     async def admin_runtime(s: AppState = Depends(get_state)) -> RuntimeConfigResponse:
         return _runtime_snapshot(s.runtime_config)
+
+    @v1.get("/admin/ops/readiness", response_model=ReadinessResponse)
+    async def admin_ops_readiness(
+        response: Response,
+        s: AppState = Depends(get_state),
+    ) -> ReadinessResponse:
+        result = _build_readiness_response(s)
+        if not result.ready:
+            response.status_code = 503
+        return result
+
+    @v1.get("/admin/ops/health", response_model=AdminOperationalHealthResponse)
+    async def admin_ops_health(
+        days: int = 7,
+        s: AppState = Depends(get_state),
+    ) -> AdminOperationalHealthResponse:
+        days = max(1, min(days, 90))
+        return AdminOperationalHealthResponse(
+            readiness=_build_readiness_response(s),
+            architecture_health=s.store.architecture_health(days=days),
+            retention=s.store.retention_operations_status(),
+            rollups=s.store.rollup_operations_status(),
+            data_sources={
+                "architecture_health": "bounded_indexed_queries",
+                "dashboard": "mixed",
+            },
+        )
+
+    @v1.get("/admin/ops/request-trace", response_model=RequestTraceResponse)
+    async def admin_request_trace(
+        request_id: str = Query(...),
+        s: AppState = Depends(get_state),
+    ) -> RequestTraceResponse:
+        return RequestTraceResponse(**s.store.get_request_trace(request_id))
 
     @v1.get("/admin/stt-reports", response_model=SttReportsResponse)
     async def admin_stt_reports(
@@ -451,7 +1078,313 @@ def create_app(state: AppState) -> FastAPI:
             total=total,
             step_totals=s.store.integration_error_step_totals(days=days),
             grouped_stats=s.store.integration_error_stats(days=days),
+            fallback_warnings=s.store.integration_fallback_warnings(days=days),
+            architecture_health=s.store.architecture_health(days=days),
         )
+
+    @v1.post("/analytics/events", response_model=AnalyticsEventCreateResponse)
+    async def create_analytics_event(
+        body: AnalyticsEventCreate,
+        s: AppState = Depends(get_state),
+    ) -> AnalyticsEventCreateResponse:
+        try:
+            event_id = s.analytics.track(
+                event_name=body.event_name,
+                occurred_at=body.occurred_at,
+                source_service=body.source_service,
+                user_id=body.user_id,
+                request_id=body.request_id,
+                practice_turn_id=body.practice_turn_id,
+                feature_key=body.feature_key,
+                experiment_key=body.experiment_key,
+                variant_key=body.variant_key,
+                assignment_id=body.assignment_id,
+                integration_error_id=body.integration_error_id,
+                metadata=body.metadata,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return AnalyticsEventCreateResponse(id=event_id)
+
+    @v1.get("/admin/analytics/events", response_model=AnalyticsEventsResponse)
+    async def admin_analytics_events(
+        days: int = 7,
+        event_name: str = "",
+        user_id: int | None = None,
+        feature_key: str = "",
+        experiment_key: str = "",
+        variant_key: str = "",
+        source_service: str = "",
+        page: int = 1,
+        limit: int = 50,
+        s: AppState = Depends(get_state),
+    ) -> AnalyticsEventsResponse:
+        days = max(1, min(days, 365))
+        limit = max(1, min(limit, 200))
+        offset = max(0, page - 1) * limit
+        events, total = s.store.list_analytics_events(
+            days=days,
+            event_name=event_name.strip() or None,
+            user_id=user_id,
+            feature_key=feature_key.strip() or None,
+            experiment_key=experiment_key.strip() or None,
+            variant_key=variant_key.strip() or None,
+            source_service=source_service.strip() or None,
+            limit=limit,
+            offset=offset,
+        )
+        return AnalyticsEventsResponse(events=events, total=total)
+
+    @v1.get(
+        "/features/{feature_key}/evaluate",
+        response_model=FeatureEvaluationResponse,
+    )
+    async def evaluate_feature(
+        feature_key: str,
+        user_id: int = Query(...),
+        s: AppState = Depends(get_state),
+    ) -> FeatureEvaluationResponse:
+        decision = s.rollouts.evaluate(user_id=user_id, feature_key=feature_key)
+        return _feature_decision_response(decision)
+
+    @v1.post(
+        "/features/{feature_key}/exposures",
+        response_model=FeatureExposureResponse,
+    )
+    async def record_feature_exposure(
+        feature_key: str,
+        body: FeatureExposureCreate,
+        s: AppState = Depends(get_state),
+    ) -> FeatureExposureResponse:
+        decision = s.rollouts.evaluate(user_id=body.user_id, feature_key=feature_key)
+        exposure_id = s.rollouts.record_exposure(
+            user_id=body.user_id,
+            decision=decision,
+            request_id=body.request_id,
+            surface=body.surface,
+            metadata=body.metadata,
+        )
+        return FeatureExposureResponse(
+            exposure_id=exposure_id,
+            decision=_feature_decision_response(decision),
+        )
+
+    @v1.get("/admin/feature-flags", response_model=FeatureFlagsResponse)
+    async def admin_feature_flags(
+        include_archived: bool = False,
+        s: AppState = Depends(get_state),
+    ) -> FeatureFlagsResponse:
+        return FeatureFlagsResponse(
+            flags=s.store.list_feature_flags(include_archived=include_archived)
+        )
+
+    @v1.put("/admin/feature-flags/{feature_key}")
+    async def admin_put_feature_flag(
+        feature_key: str,
+        body: FeatureFlagPut,
+        s: AppState = Depends(get_state),
+    ) -> dict:
+        flag = s.store.upsert_feature_flag(
+            key=feature_key,
+            name=body.name,
+            description=body.description,
+            enabled=body.enabled,
+            rollout_percentage=body.rollout_percentage,
+            targeting_rules=body.targeting_rules,
+            default_variant_key=body.default_variant_key,
+            owner=body.owner,
+            assignment_salt=body.assignment_salt,
+        )
+        s.store.insert_audit_log(
+            actor="admin",
+            action="feature_flag.updated",
+            target_type="feature_flag",
+            target_key=feature_key,
+            new_value_summary={
+                "enabled": body.enabled,
+                "rollout_percentage": body.rollout_percentage,
+            },
+            source="api",
+        )
+        s.rollouts.invalidate()
+        _track_event(
+            s,
+            event_name="admin.flag.updated",
+            source_service="chatty-admin",
+            feature_key=feature_key,
+            metadata={"feature_key": feature_key, "action": "updated"},
+        )
+        return flag
+
+    @v1.post("/admin/feature-flags/{feature_key}/archive")
+    async def admin_archive_feature_flag(
+        feature_key: str,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, str]:
+        s.store.archive_feature_flag(feature_key)
+        s.store.insert_audit_log(
+            actor="admin",
+            action="feature_flag.archived",
+            target_type="feature_flag",
+            target_key=feature_key,
+            source="api",
+        )
+        s.rollouts.invalidate()
+        return {"status": "ok"}
+
+    @v1.get(
+        "/admin/feature-flags/{feature_key}/overrides",
+        response_model=FeatureOverridesResponse,
+    )
+    async def admin_feature_overrides(
+        feature_key: str,
+        s: AppState = Depends(get_state),
+    ) -> FeatureOverridesResponse:
+        return FeatureOverridesResponse(
+            overrides=s.store.list_feature_overrides(feature_key)
+        )
+
+    @v1.put("/admin/feature-flags/{feature_key}/overrides")
+    async def admin_put_feature_override(
+        feature_key: str,
+        body: FeatureOverridePut,
+        s: AppState = Depends(get_state),
+    ) -> dict:
+        override = s.store.upsert_feature_override(
+            feature_key=feature_key,
+            user_id=body.user_id,
+            enabled=body.enabled,
+            variant_key=body.variant_key,
+            reason=body.reason,
+            created_by="admin",
+        )
+        s.store.insert_audit_log(
+            actor="admin",
+            action="feature_override.updated",
+            target_type="feature_flag",
+            target_key=feature_key,
+            new_value_summary={
+                "user_id": body.user_id,
+                "enabled": body.enabled,
+                "variant_key": body.variant_key,
+            },
+            source="api",
+        )
+        s.rollouts.invalidate()
+        return override
+
+    @v1.get("/admin/experiments", response_model=ExperimentsResponse)
+    async def admin_experiments(s: AppState = Depends(get_state)) -> ExperimentsResponse:
+        return ExperimentsResponse(experiments=s.store.list_experiments())
+
+    @v1.put("/admin/experiments/{experiment_key}")
+    async def admin_put_experiment(
+        experiment_key: str,
+        body: ExperimentPut,
+        s: AppState = Depends(get_state),
+    ) -> dict:
+        experiment = s.store.upsert_experiment(
+            key=experiment_key,
+            feature_key=body.feature_key,
+            name=body.name,
+            description=body.description,
+            status=body.status,
+            eligibility_rules=body.eligibility_rules,
+            primary_metric_key=body.primary_metric_key,
+            primary_event_name=body.primary_event_name,
+            guardrail_metrics=body.guardrail_metrics,
+            owner=body.owner,
+            assignment_salt=body.assignment_salt,
+        )
+        s.store.insert_audit_log(
+            actor="admin",
+            action="experiment.updated",
+            target_type="experiment",
+            target_key=experiment_key,
+            new_value_summary={
+                "status": body.status,
+                "feature_key": body.feature_key,
+            },
+            source="api",
+        )
+        s.rollouts.invalidate()
+        _track_event(
+            s,
+            event_name="admin.experiment.updated",
+            source_service="chatty-admin",
+            feature_key=body.feature_key,
+            experiment_key=experiment_key,
+            metadata={"experiment_key": experiment_key, "action": "updated"},
+        )
+        return experiment
+
+    @v1.put("/admin/experiments/{experiment_key}/variants/{variant_key}")
+    async def admin_put_experiment_variant(
+        experiment_key: str,
+        variant_key: str,
+        body: ExperimentVariantPut,
+        s: AppState = Depends(get_state),
+    ) -> dict:
+        variant = s.store.upsert_experiment_variant(
+            experiment_key=experiment_key,
+            variant_key=variant_key,
+            name=body.name,
+            weight=body.weight,
+            config=body.config,
+        )
+        s.rollouts.invalidate()
+        return variant
+
+    @v1.get(
+        "/admin/experiments/{experiment_key}/variants",
+        response_model=ExperimentVariantsResponse,
+    )
+    async def admin_experiment_variants(
+        experiment_key: str,
+        s: AppState = Depends(get_state),
+    ) -> ExperimentVariantsResponse:
+        return ExperimentVariantsResponse(
+            variants=s.store.list_experiment_variants(experiment_key)
+        )
+
+    @v1.get(
+        "/admin/experiments/{experiment_key}/report",
+        response_model=ExperimentReportResponse,
+    )
+    async def admin_experiment_report(
+        experiment_key: str,
+        days: int = 30,
+        s: AppState = Depends(get_state),
+    ) -> ExperimentReportResponse:
+        days = max(1, min(days, 365))
+        return ExperimentReportResponse(
+            variants=s.store.experiment_report(experiment_key, days=days)
+        )
+
+    @v1.get("/admin/audit-log", response_model=AuditLogResponse)
+    async def admin_audit_log(
+        days: int = 30,
+        actor: str = "",
+        target_type: str = "",
+        target_key: str = "",
+        action: str = "",
+        page: int = 1,
+        limit: int = 50,
+        s: AppState = Depends(get_state),
+    ) -> AuditLogResponse:
+        days = max(1, min(days, 365))
+        limit = max(1, min(limit, 200))
+        offset = max(0, page - 1) * limit
+        entries, total = s.store.list_audit_log(
+            days=days,
+            actor=actor.strip() or None,
+            target_type=target_type.strip() or None,
+            target_key=target_key.strip() or None,
+            action=action.strip() or None,
+            limit=limit,
+            offset=offset,
+        )
+        return AuditLogResponse(entries=entries, total=total)
 
     app.include_router(v1, prefix="/v1")
     return app

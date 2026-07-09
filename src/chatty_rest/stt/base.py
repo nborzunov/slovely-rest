@@ -19,6 +19,8 @@ class STTProvider(Protocol):
         language: str = "sl",
         user_id: int | None = None,
         previous_assistant_message: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> TranscriptionResult: ...
 
 

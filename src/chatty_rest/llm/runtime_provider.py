@@ -8,6 +8,11 @@ from chatty_rest.llm.fallback_provider import FallbackLLMProvider
 from chatty_rest.llm.single_provider import create_single_provider
 
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from chatty_rest.core.request_context import RequestContext
+
+
 class RuntimeLLMProvider:
     def __init__(
         self,
@@ -35,6 +40,7 @@ class RuntimeLLMProvider:
                 fallback_name=fallback,
                 store=self._store,
                 settings=self._settings,
+                runtime_config=self._runtime_config,
             )
             if self._admin_notifier is not None:
                 self._impl.set_admin_notifier(self._admin_notifier)
@@ -54,6 +60,9 @@ class RuntimeLLMProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> LLMResponse:
         return await self._delegate().complete(
             messages,
@@ -61,6 +70,9 @@ class RuntimeLLMProvider:
             json_mode=json_mode,
             user_id=user_id,
             pass_type=pass_type,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            request_context=request_context,
         )
 
     def complete_sync(
@@ -71,6 +83,9 @@ class RuntimeLLMProvider:
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        timeout: float | None = None,
     ) -> LLMResponse:
         return self._delegate().complete_sync(
             messages,
@@ -78,4 +93,7 @@ class RuntimeLLMProvider:
             json_mode=json_mode,
             user_id=user_id,
             pass_type=pass_type,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            timeout=timeout,
         )

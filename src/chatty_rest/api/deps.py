@@ -6,8 +6,10 @@ from fastapi import Request
 
 from chatty_rest.config import Settings
 from chatty_rest.core.access_control import AccessControlService
+from chatty_rest.core.analytics import AnalyticsEventTracker
 from chatty_rest.core.message_service import MessageService
 from chatty_rest.core.runtime_config import RuntimeConfig
+from chatty_rest.core.rollouts import FeatureRolloutService
 from chatty_rest.core.settings_service import SettingsService
 from chatty_rest.core.store import Store
 from chatty_rest.i18n.translator import Translator
@@ -24,6 +26,8 @@ class AppState:
     settings_service: SettingsService
     message_service: MessageService
     access_control: AccessControlService
+    analytics: AnalyticsEventTracker
+    rollouts: FeatureRolloutService
     llm_provider: LLMProvider
     stt_provider: STTProvider
     tts_provider: TTSProvider

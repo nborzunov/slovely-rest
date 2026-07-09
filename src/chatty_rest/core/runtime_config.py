@@ -171,6 +171,55 @@ class RuntimeConfig:
         return self._get_str("tts_voice", self._settings.tts_voice)
 
     @property
+    def llm_timeout_seconds(self) -> float:
+        return self._get_float("llm_timeout_seconds", self._settings.llm_timeout_seconds)
+
+    @property
+    def stt_timeout_seconds(self) -> float:
+        return self._get_float("stt_timeout_seconds", self._settings.stt_timeout_seconds)
+
+    @property
+    def tts_timeout_seconds(self) -> float:
+        return self._get_float("tts_timeout_seconds", self._settings.tts_timeout_seconds)
+
+    @property
+    def practice_turn_max_budget_ms(self) -> int:
+        return self._get_int(
+            "practice_turn_max_budget_ms",
+            self._settings.practice_turn_max_budget_ms,
+        )
+
+    @property
+    def practice_turn_min_fallback_budget_ms(self) -> int:
+        return self._get_int(
+            "practice_turn_min_fallback_budget_ms",
+            self._settings.practice_turn_min_fallback_budget_ms,
+        )
+
+    @property
+    def practice_turn_min_tts_budget_ms(self) -> int:
+        return self._get_int(
+            "practice_turn_min_tts_budget_ms",
+            self._settings.practice_turn_min_tts_budget_ms,
+        )
+
+    @property
+    def max_message_chars(self) -> int:
+        return self._get_int("max_message_chars", self._settings.max_message_chars)
+
+    @property
+    def max_voice_bytes(self) -> int:
+        return self._get_int("max_voice_bytes", self._settings.max_voice_bytes)
+
+    @property
+    def max_transcript_chars(self) -> int:
+        return self._get_int("max_transcript_chars", self._settings.max_transcript_chars)
+
+    @property
+    def max_reply_audio_bytes(self) -> int:
+        return self._get_int("max_reply_audio_bytes", self._settings.max_reply_audio_bytes)
+
+    @property
     def admin_telegram_ids(self) -> frozenset[int]:
         raw = self._get_str(
             "admin_telegram_ids",

@@ -80,6 +80,16 @@ class Settings:
     tts_provider: str
     tts_model: str
     tts_voice: str
+    llm_timeout_seconds: float
+    stt_timeout_seconds: float
+    tts_timeout_seconds: float
+    practice_turn_max_budget_ms: int
+    practice_turn_min_fallback_budget_ms: int
+    practice_turn_min_tts_budget_ms: int
+    max_message_chars: int
+    max_voice_bytes: int
+    max_transcript_chars: int
+    max_reply_audio_bytes: int
     database_url: str
     correction_temperature: float
     conversation_temperature: float
@@ -87,6 +97,9 @@ class Settings:
     prompts_dir: Path
     locales_dir: Path
     rest_api_token: str
+    telegram_rest_api_token: str
+    admin_rest_api_token: str
+    worker_rest_api_token: str
     admin_telegram_ids: frozenset[int]
     port: int
     database_pool_min_size: int
@@ -95,6 +108,14 @@ class Settings:
     stt_remote_url: str
     stt_remote_token: str
     stt_fallback_provider: str
+    openai_admin_api_key: str
+    google_billing_project_id: str
+    google_billing_dataset: str
+    google_billing_table: str
+    google_billing_access_token: str
+    google_billing_service_filter: str
+    railway_billing_api_token: str
+    railway_billing_graphql_query: str
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -143,6 +164,20 @@ class Settings:
             tts_provider=_env_str("TTS_PROVIDER", "openai"),
             tts_model=_env_str("TTS_MODEL", "tts-1"),
             tts_voice=_env_str("TTS_VOICE", "nova"),
+            llm_timeout_seconds=_env_float("LLM_TIMEOUT_SECONDS", 45.0),
+            stt_timeout_seconds=_env_float("STT_TIMEOUT_SECONDS", 45.0),
+            tts_timeout_seconds=_env_float("TTS_TIMEOUT_SECONDS", 30.0),
+            practice_turn_max_budget_ms=_env_int("PRACTICE_TURN_MAX_BUDGET_MS", 45_000),
+            practice_turn_min_fallback_budget_ms=_env_int(
+                "PRACTICE_TURN_MIN_FALLBACK_BUDGET_MS", 2_500
+            ),
+            practice_turn_min_tts_budget_ms=_env_int(
+                "PRACTICE_TURN_MIN_TTS_BUDGET_MS", 2_500
+            ),
+            max_message_chars=_env_int("MAX_MESSAGE_CHARS", 4000),
+            max_voice_bytes=_env_int("MAX_VOICE_BYTES", 20_000_000),
+            max_transcript_chars=_env_int("MAX_TRANSCRIPT_CHARS", 4000),
+            max_reply_audio_bytes=_env_int("MAX_REPLY_AUDIO_BYTES", 4_000_000),
             database_url=_normalize_database_url(database_url),
             correction_temperature=_env_float("CORRECTION_TEMPERATURE", 0.2),
             conversation_temperature=_env_float("CONVERSATION_TEMPERATURE", 0.5),
@@ -150,6 +185,9 @@ class Settings:
             prompts_dir=_default_resource_dir("prompts"),
             locales_dir=_default_resource_dir("locales"),
             rest_api_token=rest_api_token,
+            telegram_rest_api_token=_env_str("TELEGRAM_REST_API_TOKEN"),
+            admin_rest_api_token=_env_str("ADMIN_REST_API_TOKEN"),
+            worker_rest_api_token=_env_str("WORKER_REST_API_TOKEN"),
             admin_telegram_ids=admin_ids,
             port=_env_int("PORT", 8080),
             database_pool_min_size=_env_int("DATABASE_POOL_MIN", 2),
@@ -158,4 +196,14 @@ class Settings:
             stt_remote_url=_env_str("STT_REMOTE_URL").rstrip("/"),
             stt_remote_token=_env_str("STT_REMOTE_TOKEN"),
             stt_fallback_provider=_env_str("STT_FALLBACK_PROVIDER", "openai").lower(),
+            openai_admin_api_key=_env_str("OPENAI_ADMIN_API_KEY"),
+            google_billing_project_id=_env_str("GOOGLE_BILLING_PROJECT_ID"),
+            google_billing_dataset=_env_str("GOOGLE_BILLING_DATASET"),
+            google_billing_table=_env_str("GOOGLE_BILLING_TABLE"),
+            google_billing_access_token=_env_str("GOOGLE_BILLING_ACCESS_TOKEN"),
+            google_billing_service_filter=_env_str(
+                "GOOGLE_BILLING_SERVICE_FILTER", "Generative AI"
+            ),
+            railway_billing_api_token=_env_str("RAILWAY_BILLING_API_TOKEN"),
+            railway_billing_graphql_query=_env_str("RAILWAY_BILLING_GRAPHQL_QUERY"),
         )

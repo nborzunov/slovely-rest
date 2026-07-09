@@ -48,14 +48,29 @@ class LocalWhisperSTTProvider:
         language: str = "sl",
         user_id: int | None = None,
         previous_assistant_message: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> TranscriptionResult:
-        return await asyncio.to_thread(
-            self._transcribe_sync,
-            audio_bytes,
-            language=language,
-            user_id=user_id,
-            previous_assistant_message=previous_assistant_message,
+        timeout = (
+            self._runtime_config.stt_timeout_seconds
+            if self._runtime_config is not None
+            else self._settings.stt_timeout_seconds
         )
+        try:
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._transcribe_sync,
+                    audio_bytes,
+                    language=language,
+                    user_id=user_id,
+                    previous_assistant_message=previous_assistant_message,
+                    request_id=request_id,
+                    practice_turn_id=practice_turn_id,
+                ),
+                timeout=timeout,
+            )
+        except TimeoutError as exc:
+            raise STTProviderError("Speech transcription timed out.", retryable=True) from exc
 
     def _get_pipeline(self) -> Any:
         global _pipeline, _pipeline_model_id
@@ -109,6 +124,8 @@ class LocalWhisperSTTProvider:
         language: str,
         user_id: int | None,
         previous_assistant_message: str | None,
+        request_id: str | None,
+        practice_turn_id: int | None,
     ) -> TranscriptionResult:
         started = time.perf_counter()
         prompt = build_stt_prompt(self._base_prompt, previous_assistant_message)
@@ -136,5 +153,7 @@ class LocalWhisperSTTProvider:
             model=self._model_id,
             audio_size=len(audio_bytes),
             latency_ms=latency_ms,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
         )
         return TranscriptionResult(text=text, model=self._model_id, latency_ms=latency_ms)

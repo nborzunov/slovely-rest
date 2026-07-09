@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TYPE_CHECKING
+if TYPE_CHECKING:
+    from chatty_rest.core.request_context import RequestContext
 
 
 @dataclass
@@ -26,6 +28,9 @@ class LLMProvider(Protocol):
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> LLMResponse: ...
 
     def complete_sync(
@@ -36,6 +41,9 @@ class LLMProvider(Protocol):
         json_mode: bool = False,
         user_id: int | None = None,
         pass_type: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        timeout: float | None = None,
     ) -> LLMResponse: ...
 
 

@@ -30,6 +30,16 @@ def runtime_settings(database_url: str) -> Settings:
         tts_provider="openai",
         tts_model="tts-1",
         tts_voice="nova",
+        llm_timeout_seconds=45.0,
+        stt_timeout_seconds=45.0,
+        tts_timeout_seconds=30.0,
+        practice_turn_max_budget_ms=45_000,
+        practice_turn_min_fallback_budget_ms=2_500,
+        practice_turn_min_tts_budget_ms=2_500,
+        max_message_chars=4000,
+        max_voice_bytes=20_000_000,
+        max_transcript_chars=4000,
+        max_reply_audio_bytes=4_000_000,
         database_url=database_url,
         correction_temperature=0.2,
         conversation_temperature=0.5,
@@ -37,8 +47,25 @@ def runtime_settings(database_url: str) -> Settings:
         prompts_dir=root / "prompts",
         locales_dir=root / "locales",
         rest_api_token="test-token",
+        telegram_rest_api_token="telegram-token",
+        admin_rest_api_token="admin-token",
+        worker_rest_api_token="worker-token",
         admin_telegram_ids=frozenset({42}),
         port=8080,
+        database_pool_min_size=1,
+        database_pool_max_size=4,
+        redis_url="",
+        stt_remote_url="",
+        stt_remote_token="",
+        stt_fallback_provider="openai",
+        openai_admin_api_key="",
+        google_billing_project_id="",
+        google_billing_dataset="",
+        google_billing_table="",
+        google_billing_access_token="",
+        google_billing_service_filter="Generative AI",
+        railway_billing_api_token="",
+        railway_billing_graphql_query="",
     )
 
 
@@ -48,6 +75,8 @@ def test_runtime_config_env_fallback(store: Store, runtime_settings: Settings) -
     assert runtime.stt_provider == "local"
     assert runtime.stt_local_model == "samolego/whisper-small-slovenian"
     assert runtime.tts_voice == "nova"
+    assert runtime.llm_timeout_seconds == 45.0
+    assert runtime.max_message_chars == 4000
     assert runtime.admin_telegram_ids == frozenset({42})
 
 

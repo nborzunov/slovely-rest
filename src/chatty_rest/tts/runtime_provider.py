@@ -19,6 +19,11 @@ def _create_tts_impl(
     raise ValueError(f"Unsupported TTS provider: {provider}")
 
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from chatty_rest.core.request_context import RequestContext
+
+
 class RuntimeTTSProvider:
     def __init__(
         self,
@@ -45,5 +50,15 @@ class RuntimeTTSProvider:
         *,
         user_id: int | None = None,
         speed: float = 1.0,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> SynthesisResult:
-        return await self._delegate().synthesize(text, user_id=user_id, speed=speed)
+        return await self._delegate().synthesize(
+            text,
+            user_id=user_id,
+            speed=speed,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            request_context=request_context,
+        )

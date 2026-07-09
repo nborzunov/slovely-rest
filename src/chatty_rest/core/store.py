@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from chatty_rest.constants import (
@@ -25,6 +28,8 @@ _CONFIG_DEFAULTS: dict[str, str] = {
     "rate_limit_long_count": "250",
     "rate_limit_long_days": "7",
 }
+
+logger = logging.getLogger(__name__)
 
 
 class Store:
@@ -281,13 +286,16 @@ class Store:
         latency_ms: int,
         input_preview: str,
         output_preview: str,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO llm_logs
-                (user_id, pass_type, model, latency_ms, input_preview, output_preview, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (user_id, pass_type, model, latency_ms, input_preview, output_preview,
+                 request_id, practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     user_id,
@@ -296,9 +304,21 @@ class Store:
                     latency_ms,
                     input_preview,
                     output_preview,
+                    request_id,
+                    practice_turn_id,
                     datetime.now(timezone.utc),
                 ),
             )
+        self._track_provider_call(
+            user_id=user_id,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            step=pass_type or "llm",
+            provider="llm",
+            model=model,
+            latency_ms=latency_ms,
+            status="ok",
+        )
 
     def log_stt(
         self,
@@ -307,21 +327,37 @@ class Store:
         model: str,
         audio_size: int,
         latency_ms: int,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO stt_logs (user_id, model, audio_size, latency_ms, created_at)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO stt_logs
+                    (user_id, model, audio_size, latency_ms, request_id,
+                     practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     user_id,
                     model,
                     audio_size,
                     latency_ms,
+                    request_id,
+                    practice_turn_id,
                     datetime.now(timezone.utc),
                 ),
             )
+        self._track_provider_call(
+            user_id=user_id,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            step="stt",
+            provider="stt",
+            model=model,
+            latency_ms=latency_ms,
+            status="ok",
+        )
 
     def log_tts(
         self,
@@ -330,21 +366,68 @@ class Store:
         model: str,
         text_length: int,
         latency_ms: int,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO tts_logs (user_id, model, text_length, latency_ms, created_at)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO tts_logs
+                    (user_id, model, text_length, latency_ms, request_id,
+                     practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     user_id,
                     model,
                     text_length,
                     latency_ms,
+                    request_id,
+                    practice_turn_id,
                     datetime.now(timezone.utc),
                 ),
             )
+        self._track_provider_call(
+            user_id=user_id,
+            request_id=request_id,
+            practice_turn_id=practice_turn_id,
+            step="tts",
+            provider="tts",
+            model=model,
+            latency_ms=latency_ms,
+            status="ok",
+        )
+
+    def _track_provider_call(
+        self,
+        *,
+        user_id: int | None,
+        step: str,
+        provider: str,
+        model: str,
+        latency_ms: int,
+        status: str,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+    ) -> None:
+        try:
+            self.insert_analytics_event(
+                event_name="provider.call",
+                occurred_at=datetime.now(timezone.utc),
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                metadata={
+                    "step": step,
+                    "provider": provider,
+                    "model": model,
+                    "latency_ms": latency_ms,
+                    "status": status,
+                },
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Provider analytics event tracking failed")
 
     def log_integration_error(
         self,
@@ -356,13 +439,17 @@ class Store:
         error_message: str,
         traceback_text: str | None = None,
         details: str | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
     ) -> None:
         with self._connect() as conn:
-            conn.execute(
+            row = conn.execute(
                 """
                 INSERT INTO integration_errors
-                (user_id, step, provider, error_type, error_message, traceback, details, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                (user_id, step, provider, error_type, error_message, traceback,
+                 details, request_id, practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
                 """,
                 (
                     user_id,
@@ -372,9 +459,679 @@ class Store:
                     error_message,
                     traceback_text,
                     details,
+                    request_id,
+                    practice_turn_id,
                     datetime.now(timezone.utc),
                 ),
+            ).fetchone()
+        integration_error_id = int(row["id"])
+        try:
+            self.insert_analytics_event(
+                event_name="integration.error",
+                occurred_at=datetime.now(timezone.utc),
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                integration_error_id=integration_error_id,
+                metadata={
+                    "step": step,
+                    "provider": provider,
+                    "error_type": error_type,
+                },
             )
+            self.insert_analytics_event(
+                event_name="provider.failed",
+                occurred_at=datetime.now(timezone.utc),
+                source_service="chatty-rest",
+                user_id=user_id,
+                request_id=request_id,
+                practice_turn_id=practice_turn_id,
+                integration_error_id=integration_error_id,
+                metadata={
+                    "step": step,
+                    "provider": provider,
+                    "error_type": error_type,
+                    "integration_error_id": integration_error_id,
+                },
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Integration error analytics event tracking failed")
+
+    def insert_analytics_event(
+        self,
+        *,
+        event_name: str,
+        occurred_at: datetime,
+        source_service: str,
+        user_id: int | None = None,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+        feature_key: str | None = None,
+        experiment_key: str | None = None,
+        variant_key: str | None = None,
+        assignment_id: int | None = None,
+        integration_error_id: int | None = None,
+        metadata: dict | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO analytics_events
+                    (event_name, occurred_at, source_service, user_id, request_id,
+                     practice_turn_id, feature_key, experiment_key, variant_key,
+                     assignment_id, integration_error_id, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    event_name,
+                    occurred_at,
+                    source_service,
+                    user_id,
+                    request_id,
+                    practice_turn_id,
+                    feature_key,
+                    experiment_key,
+                    variant_key,
+                    assignment_id,
+                    integration_error_id,
+                    Jsonb(metadata or {}),
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def list_analytics_events(
+        self,
+        *,
+        days: int = 7,
+        event_name: str | None = None,
+        user_id: int | None = None,
+        feature_key: str | None = None,
+        experiment_key: str | None = None,
+        variant_key: str | None = None,
+        source_service: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict], int]:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        filters = ["occurred_at >= %s"]
+        params: list = [since]
+        for column, value in (
+            ("event_name", event_name),
+            ("user_id", user_id),
+            ("feature_key", feature_key),
+            ("experiment_key", experiment_key),
+            ("variant_key", variant_key),
+            ("source_service", source_service),
+        ):
+            if value is not None and value != "":
+                filters.append(f"{column} = %s")
+                params.append(value)
+        where = " AND ".join(filters)
+        with self._connect() as conn:
+            total = conn.execute(
+                f"SELECT COUNT(*) AS count FROM analytics_events WHERE {where}",
+                tuple(params),
+            ).fetchone()["count"]
+            rows = conn.execute(
+                f"""
+                SELECT id, event_name, occurred_at, source_service, user_id, request_id,
+                       practice_turn_id, feature_key, experiment_key, variant_key,
+                       assignment_id, integration_error_id, metadata, created_at
+                FROM analytics_events
+                WHERE {where}
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (*params, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total)
+
+    def upsert_feature_flag(
+        self,
+        *,
+        key: str,
+        name: str,
+        description: str = "",
+        enabled: bool = False,
+        rollout_percentage: float = 0.0,
+        targeting_rules: dict | None = None,
+        default_variant_key: str | None = None,
+        owner: str = "product",
+        assignment_salt: str = "default",
+    ) -> dict:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO feature_flags
+                    (key, name, description, enabled, rollout_percentage,
+                     targeting_rules, default_variant_key, owner, assignment_salt,
+                     updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (key) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    enabled = EXCLUDED.enabled,
+                    rollout_percentage = EXCLUDED.rollout_percentage,
+                    targeting_rules = EXCLUDED.targeting_rules,
+                    default_variant_key = EXCLUDED.default_variant_key,
+                    owner = EXCLUDED.owner,
+                    assignment_salt = EXCLUDED.assignment_salt,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING *
+                """,
+                (
+                    key,
+                    name,
+                    description,
+                    enabled,
+                    rollout_percentage,
+                    Jsonb(targeting_rules or {}),
+                    default_variant_key,
+                    owner,
+                    assignment_salt,
+                    now,
+                ),
+            ).fetchone()
+        return dict(row)
+
+    def insert_feature_flag_if_missing(
+        self,
+        *,
+        key: str,
+        name: str,
+        description: str = "",
+        enabled: bool = False,
+        rollout_percentage: float = 0.0,
+        targeting_rules: dict | None = None,
+        default_variant_key: str | None = None,
+        owner: str = "product",
+        assignment_salt: str = "default",
+    ) -> dict:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO feature_flags
+                    (key, name, description, enabled, rollout_percentage,
+                     targeting_rules, default_variant_key, owner, assignment_salt,
+                     updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (key) DO UPDATE SET archived_at = NULL
+                RETURNING *
+                """,
+                (
+                    key,
+                    name,
+                    description,
+                    enabled,
+                    rollout_percentage,
+                    Jsonb(targeting_rules or {}),
+                    default_variant_key,
+                    owner,
+                    assignment_salt,
+                    now,
+                ),
+            ).fetchone()
+        return dict(row)
+
+    def list_feature_flags(self, *, include_archived: bool = False) -> list[dict]:
+        where = "" if include_archived else "WHERE archived_at IS NULL"
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM feature_flags
+                {where}
+                ORDER BY key ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def archive_feature_flag(self, feature_key: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE feature_flags
+                SET archived_at = NOW(), updated_at = NOW()
+                WHERE key = %s
+                """,
+                (feature_key,),
+            )
+
+    def get_feature_override(self, feature_key: str, user_id: int) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM feature_flag_overrides
+                WHERE feature_key = %s AND user_id = %s
+                """,
+                (feature_key, user_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_feature_overrides(self, feature_key: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM feature_flag_overrides
+                WHERE feature_key = %s
+                ORDER BY updated_at DESC, user_id ASC
+                """,
+                (feature_key,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def upsert_feature_override(
+        self,
+        *,
+        feature_key: str,
+        user_id: int,
+        enabled: bool,
+        variant_key: str | None = None,
+        reason: str = "",
+        created_by: str | None = None,
+    ) -> dict:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO feature_flag_overrides
+                    (feature_key, user_id, enabled, variant_key, reason, created_by, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (feature_key, user_id) DO UPDATE SET
+                    enabled = EXCLUDED.enabled,
+                    variant_key = EXCLUDED.variant_key,
+                    reason = EXCLUDED.reason,
+                    created_by = EXCLUDED.created_by,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING *
+                """,
+                (feature_key, user_id, enabled, variant_key, reason, created_by, now),
+            ).fetchone()
+        return dict(row)
+
+    def get_feature_assignment(self, feature_key: str, user_id: int) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM feature_assignments
+                WHERE feature_key = %s AND user_id = %s
+                """,
+                (feature_key, user_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_feature_assignment(
+        self,
+        *,
+        feature_key: str,
+        user_id: int,
+        enabled: bool,
+        variant_key: str | None,
+        assignment_reason: str,
+        bucket: int | None,
+        tracking_context: dict,
+    ) -> int:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO feature_assignments
+                    (feature_key, user_id, enabled, variant_key, assignment_reason,
+                     bucket, tracking_context, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (feature_key, user_id) DO UPDATE SET
+                    enabled = EXCLUDED.enabled,
+                    variant_key = EXCLUDED.variant_key,
+                    assignment_reason = EXCLUDED.assignment_reason,
+                    bucket = EXCLUDED.bucket,
+                    tracking_context = EXCLUDED.tracking_context,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING id
+                """,
+                (
+                    feature_key,
+                    user_id,
+                    enabled,
+                    variant_key,
+                    assignment_reason,
+                    bucket,
+                    Jsonb(tracking_context),
+                    now,
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def insert_feature_exposure(
+        self,
+        *,
+        feature_key: str,
+        user_id: int,
+        assignment_id: int | None,
+        enabled: bool,
+        experiment_key: str | None,
+        variant_key: str | None,
+        request_id: str | None = None,
+        metadata: dict | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO feature_exposures
+                    (feature_key, user_id, assignment_id, enabled, experiment_key,
+                     variant_key, request_id, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    feature_key,
+                    user_id,
+                    assignment_id,
+                    enabled,
+                    experiment_key,
+                    variant_key,
+                    request_id,
+                    Jsonb(metadata or {}),
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def upsert_experiment(
+        self,
+        *,
+        key: str,
+        feature_key: str,
+        name: str,
+        primary_metric_key: str,
+        description: str = "",
+        status: str = "draft",
+        eligibility_rules: dict | None = None,
+        primary_event_name: str | None = None,
+        guardrail_metrics: list | None = None,
+        owner: str = "product",
+        assignment_salt: str = "default",
+    ) -> dict:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO experiments
+                    (key, feature_key, name, description, status, eligibility_rules,
+                     primary_metric_key, primary_event_name, guardrail_metrics,
+                     owner, assignment_salt, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (key) DO UPDATE SET
+                    feature_key = EXCLUDED.feature_key,
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    status = EXCLUDED.status,
+                    eligibility_rules = EXCLUDED.eligibility_rules,
+                    primary_metric_key = EXCLUDED.primary_metric_key,
+                    primary_event_name = EXCLUDED.primary_event_name,
+                    guardrail_metrics = EXCLUDED.guardrail_metrics,
+                    owner = EXCLUDED.owner,
+                    assignment_salt = EXCLUDED.assignment_salt,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING *
+                """,
+                (
+                    key,
+                    feature_key,
+                    name,
+                    description,
+                    status,
+                    Jsonb(eligibility_rules or {}),
+                    primary_metric_key,
+                    primary_event_name,
+                    Jsonb(guardrail_metrics or []),
+                    owner,
+                    assignment_salt,
+                    now,
+                ),
+            ).fetchone()
+        return dict(row)
+
+    def list_experiments(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT *
+                FROM experiments
+                ORDER BY created_at DESC, key ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def upsert_experiment_variant(
+        self,
+        *,
+        experiment_key: str,
+        variant_key: str,
+        name: str,
+        weight: float,
+        config: dict | None = None,
+    ) -> dict:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO experiment_variants
+                    (experiment_key, variant_key, name, weight, config, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (experiment_key, variant_key) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    weight = EXCLUDED.weight,
+                    config = EXCLUDED.config,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING *
+                """,
+                (experiment_key, variant_key, name, weight, Jsonb(config or {}), now),
+            ).fetchone()
+        return dict(row)
+
+    def get_running_experiment_for_feature(self, feature_key: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM experiments
+                WHERE feature_key = %s AND status = 'running'
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (feature_key,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_experiment_variants(self, experiment_key: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM experiment_variants
+                WHERE experiment_key = %s
+                ORDER BY id ASC
+                """,
+                (experiment_key,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_experiment_assignment(
+        self, experiment_key: str, user_id: int
+    ) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM experiment_assignments
+                WHERE experiment_key = %s AND user_id = %s
+                """,
+                (experiment_key, user_id),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_experiment_assignment(
+        self,
+        *,
+        experiment_key: str,
+        user_id: int,
+        variant_key: str,
+        assignment_reason: str,
+        bucket: int | None,
+        feature_assignment_id: int | None,
+    ) -> int:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO experiment_assignments
+                    (experiment_key, user_id, variant_key, assignment_reason,
+                     bucket, feature_assignment_id, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (experiment_key, user_id) DO UPDATE SET
+                    variant_key = EXCLUDED.variant_key,
+                    assignment_reason = EXCLUDED.assignment_reason,
+                    bucket = EXCLUDED.bucket,
+                    feature_assignment_id = EXCLUDED.feature_assignment_id,
+                    updated_at = EXCLUDED.updated_at
+                RETURNING id
+                """,
+                (
+                    experiment_key,
+                    user_id,
+                    variant_key,
+                    assignment_reason,
+                    bucket,
+                    feature_assignment_id,
+                    now,
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def insert_experiment_exposure(
+        self,
+        *,
+        experiment_key: str,
+        user_id: int,
+        variant_key: str,
+        assignment_id: int | None,
+        feature_exposure_id: int | None,
+        request_id: str | None = None,
+        metadata: dict | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO experiment_exposures
+                    (experiment_key, user_id, variant_key, assignment_id,
+                     feature_exposure_id, request_id, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    experiment_key,
+                    user_id,
+                    variant_key,
+                    assignment_id,
+                    feature_exposure_id,
+                    request_id,
+                    Jsonb(metadata or {}),
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def experiment_report(self, experiment_key: str, *, days: int = 30) -> list[dict]:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                WITH exposure_counts AS (
+                    SELECT variant_key,
+                           COUNT(*) AS exposures,
+                           COUNT(DISTINCT user_id) AS exposed_users
+                    FROM experiment_exposures
+                    WHERE experiment_key = %s AND exposed_at >= %s
+                    GROUP BY variant_key
+                ),
+                conversion_counts AS (
+                    SELECT variant_key,
+                           COUNT(*) AS conversions,
+                           COUNT(DISTINCT user_id) AS converted_users
+                    FROM analytics_events
+                    WHERE experiment_key = %s
+                      AND occurred_at >= %s
+                      AND event_name = (
+                          SELECT COALESCE(primary_event_name, primary_metric_key)
+                          FROM experiments
+                          WHERE key = %s
+                      )
+                    GROUP BY variant_key
+                ),
+                guardrail_errors AS (
+                    SELECT variant_key,
+                           COUNT(*) AS error_events
+                    FROM analytics_events
+                    WHERE experiment_key = %s
+                      AND occurred_at >= %s
+                      AND event_name IN ('provider.failed', 'integration.error')
+                    GROUP BY variant_key
+                ),
+                guardrail_latency AS (
+                    SELECT variant_key,
+                           AVG((metadata->>'latency_ms')::numeric) AS avg_latency_ms
+                    FROM analytics_events
+                    WHERE experiment_key = %s
+                      AND occurred_at >= %s
+                      AND event_name = 'provider.call'
+                      AND metadata ? 'latency_ms'
+                    GROUP BY variant_key
+                )
+                SELECT v.variant_key,
+                       COALESCE(e.exposures, 0) AS exposures,
+                       COALESCE(e.exposed_users, 0) AS exposed_users,
+                       COALESCE(c.conversions, 0) AS conversions,
+                       COALESCE(c.converted_users, 0) AS converted_users,
+                       COALESCE(g.error_events, 0) AS error_events,
+                       COALESCE(l.avg_latency_ms, 0) AS avg_latency_ms
+                FROM experiment_variants v
+                LEFT JOIN exposure_counts e ON e.variant_key = v.variant_key
+                LEFT JOIN conversion_counts c ON c.variant_key = v.variant_key
+                LEFT JOIN guardrail_errors g ON g.variant_key = v.variant_key
+                LEFT JOIN guardrail_latency l ON l.variant_key = v.variant_key
+                WHERE v.experiment_key = %s
+                ORDER BY v.id ASC
+                """,
+                (
+                    experiment_key,
+                    since,
+                    experiment_key,
+                    since,
+                    experiment_key,
+                    experiment_key,
+                    since,
+                    experiment_key,
+                    since,
+                    experiment_key,
+                ),
+            ).fetchall()
+        result = []
+        for row in rows:
+            exposed = int(row["exposed_users"])
+            converted = int(row["converted_users"])
+            result.append(
+                {
+                    "variant_key": row["variant_key"],
+                    "exposures": int(row["exposures"]),
+                    "exposed_users": exposed,
+                    "conversions": int(row["conversions"]),
+                    "converted_users": converted,
+                    "conversion_rate": round(converted / exposed, 4)
+                    if exposed
+                    else 0,
+                    "error_events": int(row["error_events"]),
+                    "avg_latency_ms": float(row["avg_latency_ms"]),
+                }
+            )
+        return result
 
     def integration_error_stats(self, *, days: int = 7) -> list[dict]:
         since = datetime.now(timezone.utc) - timedelta(days=days)
@@ -383,7 +1140,7 @@ class Store:
                 """
                 SELECT step, provider, error_type, COUNT(*) AS count
                 FROM integration_errors
-                WHERE created_at >= %s
+                WHERE created_at >= %s AND error_type <> 'FallbackUsed'
                 GROUP BY step, provider, error_type
                 ORDER BY count DESC, step ASC, provider ASC
                 """,
@@ -398,13 +1155,29 @@ class Store:
                 """
                 SELECT step, COUNT(*) AS count
                 FROM integration_errors
-                WHERE created_at >= %s
+                WHERE created_at >= %s AND error_type <> 'FallbackUsed'
                 GROUP BY step
                 ORDER BY count DESC, step ASC
                 """,
                 (since,),
             ).fetchall()
             return [dict(row) for row in rows]
+
+    def integration_fallback_warnings(self, *, days: int = 7) -> list[dict]:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT user_id, step, provider, error_type, error_message, details,
+                       created_at
+                FROM integration_errors
+                WHERE created_at >= %s AND error_type = 'FallbackUsed'
+                ORDER BY created_at DESC
+                LIMIT 25
+                """,
+                (since,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_integration_errors(
         self,
@@ -416,15 +1189,16 @@ class Store:
     ) -> tuple[list[dict], int]:
         since = datetime.now(timezone.utc) - timedelta(days=days)
         params: list = [since]
-        step_filter = ""
+        filters = ["created_at >= %s", "error_type <> 'FallbackUsed'"]
         if step:
-            step_filter = "AND step = %s"
+            filters.append("step = %s")
             params.append(step)
+        where = " AND ".join(filters)
         with self._connect() as conn:
             total = conn.execute(
                 f"""
                 SELECT COUNT(*) AS count FROM integration_errors
-                WHERE created_at >= %s {step_filter}
+                WHERE {where}
                 """,
                 tuple(params),
             ).fetchone()["count"]
@@ -434,7 +1208,7 @@ class Store:
                 SELECT id, user_id, step, provider, error_type, error_message,
                        traceback, details, created_at
                 FROM integration_errors
-                WHERE created_at >= %s {step_filter}
+                WHERE {where}
                 ORDER BY created_at DESC
                 LIMIT %s OFFSET %s
                 """,
@@ -596,15 +1370,31 @@ class Store:
                 (telegram_user_id,),
             )
 
-    def insert_usage_event(self, user_id: int, event_type: UsageEventType) -> None:
+    def insert_usage_event(
+        self,
+        user_id: int,
+        event_type: UsageEventType,
+        *,
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+    ) -> int:
         with self._connect() as conn:
-            conn.execute(
+            row = conn.execute(
                 """
-                INSERT INTO usage_events (user_id, event_type, occurred_at)
-                VALUES (%s, %s, %s)
+                INSERT INTO usage_events
+                    (user_id, event_type, occurred_at, request_id, practice_turn_id)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
                 """,
-                (user_id, event_type, datetime.now(timezone.utc)),
-            )
+                (
+                    user_id,
+                    event_type,
+                    datetime.now(timezone.utc),
+                    request_id,
+                    practice_turn_id,
+                ),
+            ).fetchone()
+        return int(row["id"])
 
     def touch_last_message(self, user_id: int) -> None:
         now = datetime.now(timezone.utc)
@@ -613,6 +1403,593 @@ class Store:
                 "UPDATE users SET last_message_at = %s WHERE telegram_user_id = %s",
                 (now, user_id),
             )
+
+    def admit_practice_turn(
+        self,
+        *,
+        user: UserRecord,
+        event_type: UsageEventType,
+        input_source: str,
+        request_id: str,
+        idempotency_key: str,
+        bot_private: bool,
+        is_admin: bool,
+        short_limit: int,
+        short_window: timedelta,
+        long_limit: int,
+        long_window: timedelta,
+    ) -> dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        short_since = now - short_window
+        long_since = now - long_window
+        with self._connect() as conn:
+            with conn.transaction():
+                conn.execute("SELECT pg_advisory_xact_lock(%s)", (user.telegram_user_id,))
+                existing = conn.execute(
+                    """
+                    SELECT * FROM practice_turns
+                    WHERE user_id = %s AND idempotency_key = %s
+                    FOR UPDATE
+                    """,
+                    (user.telegram_user_id, idempotency_key),
+                ).fetchone()
+                if existing is not None:
+                    result = dict(existing)
+                    result["allowed"] = result["status"] == "admitted"
+                    result["idempotent_replay"] = True
+                    result["usage_recorded"] = False
+                    result["reason"] = result.get("denial_reason") or "ok"
+                    return result
+
+                denied = self._practice_turn_denial(
+                    conn,
+                    user=user,
+                    bot_private=bot_private,
+                    is_admin=is_admin,
+                    short_limit=short_limit,
+                    short_since=short_since,
+                    short_window=short_window,
+                    long_limit=long_limit,
+                    long_since=long_since,
+                    long_window=long_window,
+                )
+                if denied is not None:
+                    row = self._insert_practice_turn(
+                        conn,
+                        user_id=user.telegram_user_id,
+                        request_id=request_id,
+                        idempotency_key=idempotency_key,
+                        input_source=input_source,
+                        event_type=event_type,
+                        status="denied",
+                        denial_reason=denied["reason"],
+                        reset_at=denied.get("reset_at"),
+                        limit_window=denied.get("limit_window"),
+                    )
+                    result = dict(row)
+                    result.update(denied)
+                    result["allowed"] = False
+                    result["idempotent_replay"] = False
+                    result["usage_recorded"] = False
+                    return result
+
+                usage_row = conn.execute(
+                    """
+                    INSERT INTO usage_events
+                        (user_id, event_type, occurred_at, request_id)
+                    VALUES (%s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (user.telegram_user_id, event_type, now, request_id),
+                ).fetchone()
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET last_message_at = %s
+                    WHERE telegram_user_id = %s
+                    """,
+                    (now, user.telegram_user_id),
+                )
+                row = self._insert_practice_turn(
+                    conn,
+                    user_id=user.telegram_user_id,
+                    request_id=request_id,
+                    idempotency_key=idempotency_key,
+                    input_source=input_source,
+                    event_type=event_type,
+                    status="admitted",
+                    usage_event_id=int(usage_row["id"]),
+                )
+                conn.execute(
+                    """
+                    UPDATE usage_events
+                    SET practice_turn_id = %s
+                    WHERE id = %s
+                    """,
+                    (int(row["id"]), int(usage_row["id"])),
+                )
+                result = dict(row)
+                result["allowed"] = True
+                result["reason"] = "ok"
+                result["idempotent_replay"] = False
+                result["usage_recorded"] = True
+                return result
+
+    def _practice_turn_denial(
+        self,
+        conn: psycopg.Connection,
+        *,
+        user: UserRecord,
+        bot_private: bool,
+        is_admin: bool,
+        short_limit: int,
+        short_since: datetime,
+        short_window: timedelta,
+        long_limit: int,
+        long_since: datetime,
+        long_window: timedelta,
+    ) -> dict[str, Any] | None:
+        if user.ban_status == "permanent":
+            return {"reason": "banned"}
+        if user.ban_status == "temporary":
+            if user.ban_until is None or datetime.now(timezone.utc) < user.ban_until:
+                return {"reason": "banned"}
+        if bot_private and not is_admin:
+            return {"reason": "private"}
+
+        short_count = self._usage_count_since_conn(conn, user.telegram_user_id, short_since)
+        if short_count >= short_limit:
+            return {
+                "reason": "rate_limited",
+                "reset_at": self._reset_time_conn(
+                    conn, user.telegram_user_id, short_since, short_window
+                ),
+                "limit_window": "short",
+            }
+        long_count = self._usage_count_since_conn(conn, user.telegram_user_id, long_since)
+        if long_count >= long_limit:
+            return {
+                "reason": "rate_limited",
+                "reset_at": self._reset_time_conn(
+                    conn, user.telegram_user_id, long_since, long_window
+                ),
+                "limit_window": "long",
+            }
+        return None
+
+    def _usage_count_since_conn(
+        self,
+        conn: psycopg.Connection,
+        user_id: int,
+        since: datetime,
+    ) -> int:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS c FROM usage_events
+            WHERE user_id = %s AND occurred_at >= %s
+            """,
+            (user_id, since),
+        ).fetchone()
+        return int(row["c"])
+
+    def _reset_time_conn(
+        self,
+        conn: psycopg.Connection,
+        user_id: int,
+        since: datetime,
+        window: timedelta,
+    ) -> datetime:
+        row = conn.execute(
+            """
+            SELECT occurred_at FROM usage_events
+            WHERE user_id = %s AND occurred_at >= %s
+            ORDER BY occurred_at ASC
+            LIMIT 1
+            """,
+            (user_id, since),
+        ).fetchone()
+        if row is None:
+            return datetime.now(timezone.utc)
+        return row["occurred_at"] + window
+
+    def _insert_practice_turn(
+        self,
+        conn: psycopg.Connection,
+        *,
+        user_id: int,
+        request_id: str,
+        idempotency_key: str,
+        input_source: str,
+        event_type: UsageEventType,
+        status: str,
+        denial_reason: str | None = None,
+        reset_at: datetime | None = None,
+        limit_window: str | None = None,
+        usage_event_id: int | None = None,
+    ) -> dict:
+        return conn.execute(
+            """
+            INSERT INTO practice_turns
+                (user_id, request_id, idempotency_key, input_source, event_type,
+                 status, denial_reason, reset_at, limit_window, usage_event_id,
+                 updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (
+                user_id,
+                request_id,
+                idempotency_key,
+                input_source,
+                event_type,
+                status,
+                denial_reason,
+                reset_at,
+                limit_window,
+                usage_event_id,
+                datetime.now(timezone.utc),
+            ),
+        ).fetchone()
+
+    def update_practice_turn_outcome(
+        self,
+        practice_turn_id: int,
+        *,
+        status: str,
+        latency_ms: int | None = None,
+        correction_succeeded: bool | None = None,
+        tts_succeeded: bool | None = None,
+        error_type: str | None = None,
+    ) -> dict:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                UPDATE practice_turns
+                SET status = %s,
+                    latency_ms = %s,
+                    correction_succeeded = %s,
+                    tts_succeeded = %s,
+                    error_type = %s,
+                    completed_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = %s
+                RETURNING *
+                """,
+                (
+                    status,
+                    latency_ms,
+                    correction_succeeded,
+                    tts_succeeded,
+                    error_type,
+                    practice_turn_id,
+                ),
+            ).fetchone()
+        return dict(row)
+
+    def get_practice_turn_by_idempotency(
+        self, user_id: int, idempotency_key: str
+    ) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM practice_turns
+                WHERE user_id = %s AND idempotency_key = %s
+                """,
+                (user_id, idempotency_key),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def upsert_practice_replay_summary(
+        self,
+        *,
+        practice_turn_id: int,
+        request_id: str,
+        user_id: int,
+        status: str,
+        retained_until: datetime,
+        reply_text: str | None = None,
+        safe_fallback_text: str | None = None,
+        correction_payload: dict | None = None,
+        tts_degradation_state: str | None = None,
+        audio_reference: str | None = None,
+        timings: dict | None = None,
+        metadata: dict | None = None,
+    ) -> dict:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO practice_replay_summaries
+                    (practice_turn_id, request_id, user_id, status, reply_text,
+                     safe_fallback_text, correction_payload, tts_degradation_state,
+                     audio_reference, timings, metadata, retained_until, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (practice_turn_id) DO UPDATE SET
+                    request_id = EXCLUDED.request_id,
+                    user_id = EXCLUDED.user_id,
+                    status = EXCLUDED.status,
+                    reply_text = EXCLUDED.reply_text,
+                    safe_fallback_text = EXCLUDED.safe_fallback_text,
+                    correction_payload = EXCLUDED.correction_payload,
+                    tts_degradation_state = EXCLUDED.tts_degradation_state,
+                    audio_reference = EXCLUDED.audio_reference,
+                    timings = EXCLUDED.timings,
+                    metadata = EXCLUDED.metadata,
+                    retained_until = EXCLUDED.retained_until,
+                    updated_at = NOW()
+                RETURNING *
+                """,
+                (
+                    practice_turn_id,
+                    request_id,
+                    user_id,
+                    status,
+                    reply_text,
+                    safe_fallback_text,
+                    Jsonb(correction_payload or {}),
+                    tts_degradation_state,
+                    audio_reference,
+                    Jsonb(timings or {}),
+                    Jsonb(metadata or {}),
+                    retained_until,
+                ),
+            ).fetchone()
+        return dict(row)
+
+    def get_practice_replay_summary(
+        self,
+        *,
+        practice_turn_id: int | None = None,
+        request_id: str | None = None,
+        only_retained: bool = False,
+    ) -> dict | None:
+        if practice_turn_id is None and request_id is None:
+            raise ValueError("practice_turn_id or request_id is required")
+        filters: list[str] = []
+        params: list[Any] = []
+        if practice_turn_id is not None:
+            filters.append("practice_turn_id = %s")
+            params.append(practice_turn_id)
+        if request_id is not None:
+            filters.append("request_id = %s")
+            params.append(request_id)
+        if only_retained:
+            filters.append("retained_until >= NOW()")
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""
+                SELECT *
+                FROM practice_replay_summaries
+                WHERE {' AND '.join(filters)}
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                tuple(params),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_retention_policies(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT category, sensitivity, retention_days, purge_action,
+                       enabled, updated_at
+                FROM retention_policies
+                ORDER BY category ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_retention_run(
+        self,
+        *,
+        job_type: str,
+        category: str,
+        status: str,
+        started_at: datetime,
+        completed_at: datetime | None = None,
+        rows_affected: int = 0,
+        error_summary: str | None = None,
+        policy_snapshot: dict | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO retention_run_history
+                    (job_type, category, status, started_at, completed_at,
+                     rows_affected, error_summary, policy_snapshot)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    job_type,
+                    category,
+                    status,
+                    started_at,
+                    completed_at,
+                    rows_affected,
+                    error_summary,
+                    Jsonb(policy_snapshot or {}),
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def list_retention_runs(self, *, limit: int = 50) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, job_type, category, status, started_at, completed_at,
+                       rows_affected, error_summary, policy_snapshot
+                FROM retention_run_history
+                ORDER BY started_at DESC, id DESC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def retention_operations_status(self) -> dict[str, Any]:
+        return {
+            "policies": self.list_retention_policies(),
+            "recent_runs": self.list_retention_runs(limit=25),
+        }
+
+    def record_rollup_run(
+        self,
+        *,
+        metric_key: str,
+        window_start: datetime,
+        window_end: datetime,
+        status: str,
+        source_window_start: datetime | None = None,
+        source_window_end: datetime | None = None,
+        started_at: datetime | None = None,
+        completed_at: datetime | None = None,
+        rows_scanned: int = 0,
+        rows_written: int = 0,
+        error_summary: str | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO analytics_rollup_runs
+                    (metric_key, window_start, window_end, source_window_start,
+                     source_window_end, status, started_at, completed_at,
+                     rows_scanned, rows_written, error_summary)
+                VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s, NOW()), %s, %s, %s, %s)
+                ON CONFLICT (metric_key, window_start, window_end) DO UPDATE SET
+                    source_window_start = EXCLUDED.source_window_start,
+                    source_window_end = EXCLUDED.source_window_end,
+                    status = EXCLUDED.status,
+                    completed_at = EXCLUDED.completed_at,
+                    rows_scanned = EXCLUDED.rows_scanned,
+                    rows_written = EXCLUDED.rows_written,
+                    error_summary = EXCLUDED.error_summary
+                RETURNING id
+                """,
+                (
+                    metric_key,
+                    window_start,
+                    window_end,
+                    source_window_start,
+                    source_window_end,
+                    status,
+                    started_at,
+                    completed_at,
+                    rows_scanned,
+                    rows_written,
+                    error_summary,
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def rollup_operations_status(self, *, limit: int = 25) -> dict[str, Any]:
+        with self._connect() as conn:
+            freshness = conn.execute(
+                """
+                SELECT metric_key, MAX(computed_at) AS computed_at
+                FROM analytics_rollups
+                GROUP BY metric_key
+                ORDER BY metric_key ASC
+                """
+            ).fetchall()
+            runs = conn.execute(
+                """
+                SELECT id, metric_key, window_start, window_end, status, started_at,
+                       completed_at, rows_scanned, rows_written, error_summary
+                FROM analytics_rollup_runs
+                ORDER BY started_at DESC, id DESC
+                LIMIT %s
+                """,
+                (limit,),
+            ).fetchall()
+        return {
+            "freshness": [dict(row) for row in freshness],
+            "recent_runs": [dict(row) for row in runs],
+        }
+
+    def get_request_trace(self, request_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            practice_turn = conn.execute(
+                """
+                SELECT *
+                FROM practice_turns
+                WHERE request_id = %s
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (request_id,),
+            ).fetchone()
+            practice_turn_id = (
+                int(practice_turn["id"]) if practice_turn is not None else None
+            )
+            usage_outcomes = conn.execute(
+                """
+                SELECT *
+                FROM usage_events
+                WHERE request_id = %s
+                   OR (%s::integer IS NOT NULL AND practice_turn_id = %s)
+                ORDER BY occurred_at DESC, id DESC
+                """,
+                (request_id, practice_turn_id, practice_turn_id),
+            ).fetchall()
+            provider_events = conn.execute(
+                """
+                SELECT id, event_name, occurred_at, source_service, user_id,
+                       request_id, practice_turn_id, metadata, created_at
+                FROM analytics_events
+                WHERE request_id = %s
+                  AND event_name IN ('provider.call', 'provider.failed', 'provider.fallback')
+                ORDER BY occurred_at DESC, id DESC
+                """,
+                (request_id,),
+            ).fetchall()
+            integration_errors = conn.execute(
+                """
+                SELECT id, user_id, step, provider, error_type, error_message,
+                       request_id, practice_turn_id, created_at
+                FROM integration_errors
+                WHERE request_id = %s
+                   OR (%s::integer IS NOT NULL AND practice_turn_id = %s)
+                ORDER BY created_at DESC, id DESC
+                """,
+                (request_id, practice_turn_id, practice_turn_id),
+            ).fetchall()
+            analytics_events = conn.execute(
+                """
+                SELECT id, event_name, occurred_at, source_service, user_id,
+                       request_id, practice_turn_id, feature_key, experiment_key,
+                       variant_key, assignment_id, integration_error_id, metadata,
+                       created_at
+                FROM analytics_events
+                WHERE request_id = %s
+                   OR (%s::integer IS NOT NULL AND practice_turn_id = %s)
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT 200
+                """,
+                (request_id, practice_turn_id, practice_turn_id),
+            ).fetchall()
+            audit_entries = conn.execute(
+                """
+                SELECT id, actor, action, target_type, target_key,
+                       old_value_summary, new_value_summary, source, request_id,
+                       practice_turn_id, created_at
+                FROM audit_log
+                WHERE request_id = %s
+                   OR (%s::integer IS NOT NULL AND practice_turn_id = %s)
+                ORDER BY created_at DESC, id DESC
+                LIMIT 100
+                """,
+                (request_id, practice_turn_id, practice_turn_id),
+            ).fetchall()
+        return {
+            "request_id": request_id,
+            "practice_turn": dict(practice_turn) if practice_turn is not None else None,
+            "usage_outcomes": [dict(row) for row in usage_outcomes],
+            "provider_events": [dict(row) for row in provider_events],
+            "integration_errors": [dict(row) for row in integration_errors],
+            "analytics_events": [dict(row) for row in analytics_events],
+            "audit_entries": [dict(row) for row in audit_entries],
+        }
 
     def count_usage_events_since(self, user_id: int, since: datetime) -> int:
         with self._connect() as conn:
@@ -670,6 +2047,104 @@ class Store:
             rows = conn.execute("SELECT key, value FROM app_config").fetchall()
         return {row["key"]: row["value"] for row in rows}
 
+    def get_config_metadata(self, key: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM app_config_metadata WHERE key = %s",
+                (key,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def list_config_metadata(self) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT m.*, c.value AS current_value
+                FROM app_config_metadata m
+                LEFT JOIN app_config c ON c.key = m.key
+                WHERE m.is_secret = FALSE
+                ORDER BY m.group_name ASC, m.display_order ASC, m.key ASC
+                """
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def insert_audit_log(
+        self,
+        *,
+        actor: str | None,
+        action: str,
+        target_type: str,
+        target_key: str,
+        old_value_summary: dict | None = None,
+        new_value_summary: dict | None = None,
+        source: str = "admin",
+        request_id: str | None = None,
+        practice_turn_id: int | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO audit_log
+                    (actor, action, target_type, target_key, old_value_summary,
+                     new_value_summary, source, request_id, practice_turn_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    actor,
+                    action,
+                    target_type,
+                    target_key,
+                    Jsonb(old_value_summary or {}),
+                    Jsonb(new_value_summary or {}),
+                    source,
+                    request_id,
+                    practice_turn_id,
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def list_audit_log(
+        self,
+        *,
+        days: int = 30,
+        actor: str | None = None,
+        target_type: str | None = None,
+        target_key: str | None = None,
+        action: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[dict], int]:
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        filters = ["created_at >= %s"]
+        params: list = [since]
+        for column, value in (
+            ("actor", actor),
+            ("target_type", target_type),
+            ("target_key", target_key),
+            ("action", action),
+        ):
+            if value:
+                filters.append(f"{column} = %s")
+                params.append(value)
+        where = " AND ".join(filters)
+        with self._connect() as conn:
+            total = conn.execute(
+                f"SELECT COUNT(*) AS count FROM audit_log WHERE {where}",
+                tuple(params),
+            ).fetchone()["count"]
+            rows = conn.execute(
+                f"""
+                SELECT *
+                FROM audit_log
+                WHERE {where}
+                ORDER BY created_at DESC, id DESC
+                LIMIT %s OFFSET %s
+                """,
+                (*params, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows], int(total)
+
     def seed_config_defaults(self) -> None:
         now = datetime.now(timezone.utc)
         with self._connect() as conn:
@@ -714,6 +2189,42 @@ class Store:
                 """
                 SELECT COUNT(DISTINCT user_id) AS c FROM usage_events
                 WHERE occurred_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+        return int(row["c"])
+
+    def count_billable_users(self, days: int) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(DISTINCT user_id) AS c FROM usage_events
+                WHERE occurred_at >= NOW() - make_interval(days => %s)
+                  AND event_type IN ('message', 'voice_message')
+                """,
+                (days,),
+            ).fetchone()
+        return int(row["c"])
+
+    def count_billable_turns(self, days: int) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM usage_events
+                WHERE occurred_at >= NOW() - make_interval(days => %s)
+                  AND event_type IN ('message', 'voice_message')
+                """,
+                (days,),
+            ).fetchone()
+        return int(row["c"])
+
+    def count_successful_practice_turns(self, days: int) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM practice_turns
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                  AND status IN ('completed', 'degraded')
                 """,
                 (days,),
             ).fetchone()
@@ -826,6 +2337,199 @@ class Store:
                 }
             )
         return result
+
+    def activation_funnel(self, days: int = 30) -> dict[str, int]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COUNT(DISTINCT user_id) FILTER (WHERE event_name = 'user.started') AS started,
+                    COUNT(DISTINCT user_id) FILTER (WHERE event_name = 'onboarding.completed') AS onboarded
+                FROM analytics_events
+                WHERE occurred_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+            practice = conn.execute(
+                """
+                SELECT
+                    COUNT(DISTINCT user_id) AS first_practice_submitted,
+                    COUNT(DISTINCT user_id) FILTER (WHERE status IN ('completed', 'degraded')) AS first_reply_received
+                FROM practice_turns
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+            second_session = conn.execute(
+                """
+                SELECT COUNT(*) AS c
+                FROM (
+                    SELECT user_id
+                    FROM usage_events
+                    WHERE occurred_at >= NOW() - make_interval(days => %s)
+                    GROUP BY user_id
+                    HAVING COUNT(DISTINCT DATE(occurred_at)) >= 2
+                ) repeat_users
+                """,
+                (days,),
+            ).fetchone()
+        return {
+            "started": int(row["started"] or 0),
+            "onboarded": int(row["onboarded"] or 0),
+            "first_practice_submitted": int(practice["first_practice_submitted"] or 0),
+            "first_reply_received": int(practice["first_reply_received"] or 0),
+            "second_session_return": int(second_session["c"] or 0),
+        }
+
+    def practice_outcome_counts(self, days: int = 30) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT status, input_source, COUNT(*) AS count
+                FROM practice_turns
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                GROUP BY status, input_source
+                ORDER BY status ASC, input_source ASC
+                """,
+                (days,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def learning_loop_metrics(self, days: int = 30) -> dict[str, int]:
+        with self._connect() as conn:
+            correction = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM analytics_events
+                WHERE event_name = 'correction.completed'
+                  AND occurred_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+            stt_reports = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM stt_reports
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+            provider_failures = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM analytics_events
+                WHERE event_name IN ('provider.failed', 'integration.error')
+                  AND occurred_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+            repeat_practice = conn.execute(
+                """
+                SELECT COUNT(*) AS c
+                FROM (
+                    SELECT user_id
+                    FROM usage_events
+                    WHERE occurred_at >= NOW() - make_interval(days => %s)
+                    GROUP BY user_id
+                    HAVING COUNT(*) >= 2
+                ) repeat_users
+                """,
+                (days,),
+            ).fetchone()
+        return {
+            "correction_completed": int(correction["c"]),
+            "stt_reports": int(stt_reports["c"]),
+            "provider_failures": int(provider_failures["c"]),
+            "repeat_practice_users": int(repeat_practice["c"]),
+        }
+
+    def product_metrics(self, days: int = 30) -> dict:
+        return {
+            "activation_funnel": self.activation_funnel(days),
+            "practice_outcomes": self.practice_outcome_counts(days),
+            "learning_loop": self.learning_loop_metrics(days),
+            "billable_turns": self.count_billable_turns(days),
+            "successful_practice_turns": self.count_successful_practice_turns(days),
+        }
+
+    def architecture_health(self, days: int = 7) -> dict:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    COALESCE(percentile_cont(0.95) WITHIN GROUP (
+                        ORDER BY (metadata->>'latency_ms')::integer
+                    ), 0) AS provider_p95_ms,
+                    COUNT(*) FILTER (WHERE event_name = 'provider.failed') AS provider_failures,
+                    COUNT(*) FILTER (WHERE event_name = 'provider.fallback') AS provider_fallbacks
+                FROM analytics_events
+                WHERE occurred_at >= NOW() - make_interval(days => %s)
+                  AND event_name IN ('provider.call', 'provider.failed', 'provider.fallback')
+                  AND (
+                      event_name <> 'provider.call'
+                      OR metadata ? 'latency_ms'
+                  )
+                """,
+                (days,),
+            ).fetchone()
+            denials = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM practice_turns
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                  AND status = 'denied'
+                  AND denial_reason = 'rate_limited'
+                """,
+                (days,),
+            ).fetchone()
+            stt_reports = conn.execute(
+                """
+                SELECT COUNT(*) AS c FROM stt_reports
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                """,
+                (days,),
+            ).fetchone()
+        return {
+            "provider_p95_ms": int(row["provider_p95_ms"] or 0),
+            "provider_failures": int(row["provider_failures"] or 0),
+            "provider_fallbacks": int(row["provider_fallbacks"] or 0),
+            "rate_limit_denials": int(denials["c"] or 0),
+            "stt_reports": int(stt_reports["c"] or 0),
+        }
+
+    def rebuild_analytics_rollups(self, days: int = 30) -> None:
+        window_end = datetime.now(timezone.utc)
+        window_start = window_end - timedelta(days=days)
+        metrics = self.product_metrics(days)
+        rows: list[tuple[str, dict, int | float]] = [
+            ("billable_turns", {}, metrics["billable_turns"]),
+            ("successful_practice_turns", {}, metrics["successful_practice_turns"]),
+        ]
+        for key, value in metrics["activation_funnel"].items():
+            rows.append(("activation_funnel", {"step": key}, value))
+        for row in metrics["practice_outcomes"]:
+            rows.append(
+                (
+                    "practice_outcome",
+                    {"status": row["status"], "input_source": row["input_source"]},
+                    int(row["count"]),
+                )
+            )
+        with self._connect() as conn:
+            conn.execute(
+                """
+                DELETE FROM analytics_rollups
+                WHERE window_start = %s AND window_end = %s
+                """,
+                (window_start, window_end),
+            )
+            for metric_key, dimensions, value in rows:
+                conn.execute(
+                    """
+                    INSERT INTO analytics_rollups
+                        (metric_key, window_start, window_end, dimensions, value, computed_at)
+                    VALUES (%s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (metric_key, window_start, window_end, dimensions)
+                    DO UPDATE SET value = EXCLUDED.value, computed_at = EXCLUDED.computed_at
+                    """,
+                    (metric_key, window_start, window_end, Jsonb(dimensions), value),
+                )
 
     def count_messages_today(self) -> int:
         with self._connect() as conn:

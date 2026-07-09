@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from chatty_rest.config import Settings
 from chatty_rest.core.runtime_config import RuntimeConfig
+from chatty_rest.core.request_context import RequestContext
 from chatty_rest.constants import TOPIC_DESCRIPTIONS, Pronouns, Topic
 from chatty_rest.llm.base import LLMMessage, LLMProvider
 from chatty_rest.models import HistoryMessage
@@ -58,6 +59,7 @@ class ConversationPass:
         history: list[HistoryMessage],
         topic_description: str | None = None,
         user_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> str:
         prompt = self._template.format(
             level=level,
@@ -72,6 +74,11 @@ class ConversationPass:
             temperature=self._conversation_temperature(),
             user_id=user_id,
             pass_type="conversation",
+            request_id=request_context.request_id if request_context else None,
+            practice_turn_id=request_context.practice_turn_id
+            if request_context
+            else None,
+            timeout=request_context.remaining_ms() / 1000.0 if (request_context and request_context.remaining_ms() is not None) else None,
         )
         return response.content.strip()
 
@@ -85,6 +92,7 @@ class ConversationPass:
         history: list[HistoryMessage],
         topic_description: str | None = None,
         user_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> str:
         prompt = self._template.format(
             level=level,
@@ -99,6 +107,11 @@ class ConversationPass:
             temperature=self._conversation_temperature(),
             user_id=user_id,
             pass_type="conversation",
+            request_id=request_context.request_id if request_context else None,
+            practice_turn_id=request_context.practice_turn_id
+            if request_context
+            else None,
+            request_context=request_context,
         )
         return response.content.strip()
 
@@ -110,6 +123,7 @@ class ConversationPass:
         pronouns: Pronouns,
         topic_description: str | None = None,
         user_id: int | None = None,
+        request_context: RequestContext | None = None,
     ) -> str:
         prompt = self._opener_template.format(
             level=level,
@@ -122,5 +136,10 @@ class ConversationPass:
             temperature=self._conversation_temperature(),
             user_id=user_id,
             pass_type="opener",
+            request_id=request_context.request_id if request_context else None,
+            practice_turn_id=request_context.practice_turn_id
+            if request_context
+            else None,
+            request_context=request_context,
         )
         return response.content.strip()
