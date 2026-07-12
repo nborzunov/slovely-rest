@@ -184,21 +184,29 @@ class Store:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT role, content, created_at FROM conversation_history
+                SELECT user_content, ai_reply_text, created_at FROM chat_turns
                 WHERE user_id = %s
                 ORDER BY id DESC
                 LIMIT %s
                 """,
                 (user_id, self._effective_history_limit()),
             ).fetchall()
-        messages = [
-            HistoryMessage(
-                role=row["role"],
-                content=row["content"],
-                created_at=row["created_at"],
+        messages = []
+        for row in reversed(rows):
+            messages.append(
+                HistoryMessage(
+                    role="user",
+                    content=row["user_content"],
+                    created_at=row["created_at"],
+                )
             )
-            for row in reversed(rows)
-        ]
+            messages.append(
+                HistoryMessage(
+                    role="assistant",
+                    content=row["ai_reply_text"],
+                    created_at=row["created_at"],
+                )
+            )
         return messages
 
     def append_history(self, user_id: int, role: str, content: str) -> None:
@@ -1218,7 +1226,7 @@ class Store:
 
     def _row_to_user(self, row: dict) -> UserRecord:
         return UserRecord(
-            telegram_user_id=row["telegram_user_id"],
+            id=row["id"],
             username=row["username"],
             first_name=row["first_name"],
             first_seen_at=row["first_seen_at"],
@@ -1231,27 +1239,28 @@ class Store:
 
     def upsert_user(
         self,
-        telegram_user_id: int,
+        user_id: int,
         *,
         username: str | None = None,
         first_name: str | None = None,
     ) -> UserRecord:
         now = datetime.now(timezone.utc)
-        is_admin = telegram_user_id in self._admin_telegram_ids
+        is_admin = user_id in self._admin_telegram_ids
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM users WHERE telegram_user_id = %s",
-                (telegram_user_id,),
+                "SELECT * FROM users WHERE id = %s",
+                (user_id,),
             ).fetchone()
             if row is None:
                 conn.execute(
                     """
                     INSERT INTO users
-                    (telegram_user_id, username, first_name, first_seen_at, last_seen_at, is_admin)
+                    (id, username, first_name, first_seen_at, last_seen_at, is_admin)
                     VALUES (%s, %s, %s, %s, %s, %s)
                     """,
-                    (telegram_user_id, username, first_name, now, now, is_admin),
+                    (user_id, username, first_name, now, now, is_admin),
                 )
+                conn.execute("SELECT setval('users_id_seq', COALESCE((SELECT MAX(id) FROM users), 1))")
             else:
                 conn.execute(
                     """
@@ -1260,21 +1269,21 @@ class Store:
                         first_name = %s,
                         last_seen_at = %s,
                         is_admin = %s OR is_admin
-                    WHERE telegram_user_id = %s
+                    WHERE id = %s
                     """,
-                    (username, first_name, now, is_admin, telegram_user_id),
+                    (username, first_name, now, is_admin, user_id),
                 )
             row = conn.execute(
-                "SELECT * FROM users WHERE telegram_user_id = %s",
-                (telegram_user_id,),
+                "SELECT * FROM users WHERE id = %s",
+                (user_id,),
             ).fetchone()
         return self._row_to_user(row)
 
-    def get_user(self, telegram_user_id: int) -> UserRecord | None:
+    def get_user(self, user_id: int) -> UserRecord | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM users WHERE telegram_user_id = %s",
-                (telegram_user_id,),
+                "SELECT * FROM users WHERE id = %s",
+                (user_id,),
             ).fetchone()
         if row is None:
             return None
@@ -1301,7 +1310,7 @@ class Store:
             "last_message_at",
             "last_seen_at",
             "first_seen_at",
-            "telegram_user_id",
+            "id",
             "msgs_7d",
             "msgs_total",
         }
@@ -1312,7 +1321,7 @@ class Store:
         where = ""
         if search.strip():
             where = (
-                "WHERE CAST(u.telegram_user_id AS TEXT) LIKE %s "
+                "WHERE CAST(u.id AS TEXT) LIKE %s "
                 "OR u.username ILIKE %s OR u.first_name ILIKE %s"
             )
             pattern = f"%{search.strip()}%"
@@ -1325,15 +1334,15 @@ class Store:
                 COALESCE(mt.cnt, 0) AS msgs_total,
                 s.level, s.topic, s.reply_mode
             FROM users u
-            LEFT JOIN user_settings s ON s.user_id = u.telegram_user_id
+            LEFT JOIN user_settings s ON s.user_id = u.id
             LEFT JOIN LATERAL (
                 SELECT COUNT(*) AS cnt FROM usage_events e
-                WHERE e.user_id = u.telegram_user_id
+                WHERE e.user_id = u.id
                   AND e.occurred_at > NOW() - INTERVAL '7 days'
             ) m7 ON TRUE
             LEFT JOIN LATERAL (
                 SELECT COUNT(*) AS cnt FROM usage_events e
-                WHERE e.user_id = u.telegram_user_id
+                WHERE e.user_id = u.id
             ) mt ON TRUE
             {where}
             ORDER BY {sort} {order_sql} NULLS LAST
@@ -1346,7 +1355,7 @@ class Store:
 
     def set_ban(
         self,
-        telegram_user_id: int,
+        user_id: int,
         *,
         ban_status: str,
         ban_until: datetime | None = None,
@@ -1355,19 +1364,19 @@ class Store:
             conn.execute(
                 """
                 UPDATE users SET ban_status = %s, ban_until = %s
-                WHERE telegram_user_id = %s
+                WHERE id = %s
                 """,
-                (ban_status, ban_until, telegram_user_id),
+                (ban_status, ban_until, user_id),
             )
 
-    def clear_ban(self, telegram_user_id: int) -> None:
+    def clear_ban(self, user_id: int) -> None:
         with self._connect() as conn:
             conn.execute(
                 """
                 UPDATE users SET ban_status = 'none', ban_until = NULL
-                WHERE telegram_user_id = %s
+                WHERE id = %s
                 """,
-                (telegram_user_id,),
+                (user_id,),
             )
 
     def insert_usage_event(
@@ -1400,7 +1409,7 @@ class Store:
         now = datetime.now(timezone.utc)
         with self._connect() as conn:
             conn.execute(
-                "UPDATE users SET last_message_at = %s WHERE telegram_user_id = %s",
+                "UPDATE users SET last_message_at = %s WHERE id = %s",
                 (now, user_id),
             )
 
@@ -1424,14 +1433,14 @@ class Store:
         long_since = now - long_window
         with self._connect() as conn:
             with conn.transaction():
-                conn.execute("SELECT pg_advisory_xact_lock(%s)", (user.telegram_user_id,))
+                conn.execute("SELECT pg_advisory_xact_lock(%s)", (user.id,))
                 existing = conn.execute(
                     """
                     SELECT * FROM practice_turns
                     WHERE user_id = %s AND idempotency_key = %s
                     FOR UPDATE
                     """,
-                    (user.telegram_user_id, idempotency_key),
+                    (user.id, idempotency_key),
                 ).fetchone()
                 if existing is not None:
                     result = dict(existing)
@@ -1456,7 +1465,7 @@ class Store:
                 if denied is not None:
                     row = self._insert_practice_turn(
                         conn,
-                        user_id=user.telegram_user_id,
+                        user_id=user.id,
                         request_id=request_id,
                         idempotency_key=idempotency_key,
                         input_source=input_source,
@@ -1480,19 +1489,19 @@ class Store:
                     VALUES (%s, %s, %s, %s)
                     RETURNING id
                     """,
-                    (user.telegram_user_id, event_type, now, request_id),
+                    (user.id, event_type, now, request_id),
                 ).fetchone()
                 conn.execute(
                     """
                     UPDATE users
                     SET last_message_at = %s
-                    WHERE telegram_user_id = %s
+                    WHERE id = %s
                     """,
-                    (now, user.telegram_user_id),
+                    (now, user.id),
                 )
                 row = self._insert_practice_turn(
                     conn,
-                    user_id=user.telegram_user_id,
+                    user_id=user.id,
                     request_id=request_id,
                     idempotency_key=idempotency_key,
                     input_source=input_source,
@@ -1537,21 +1546,21 @@ class Store:
         if bot_private and not is_admin:
             return {"reason": "private"}
 
-        short_count = self._usage_count_since_conn(conn, user.telegram_user_id, short_since)
+        short_count = self._usage_count_since_conn(conn, user.id, short_since)
         if short_count >= short_limit:
             return {
                 "reason": "rate_limited",
                 "reset_at": self._reset_time_conn(
-                    conn, user.telegram_user_id, short_since, short_window
+                    conn, user.id, short_since, short_window
                 ),
                 "limit_window": "short",
             }
-        long_count = self._usage_count_since_conn(conn, user.telegram_user_id, long_since)
+        long_count = self._usage_count_since_conn(conn, user.id, long_since)
         if long_count >= long_limit:
             return {
                 "reason": "rate_limited",
                 "reset_at": self._reset_time_conn(
-                    conn, user.telegram_user_id, long_since, long_window
+                    conn, user.id, long_since, long_window
                 ),
                 "limit_window": "long",
             }
@@ -2164,7 +2173,7 @@ class Store:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO users (telegram_user_id, first_seen_at, last_seen_at, is_admin)
+                INSERT INTO users (id, first_seen_at, last_seen_at, is_admin)
                 SELECT us.user_id,
                     COALESCE(
                         (SELECT MIN(ch.created_at) FROM conversation_history ch
@@ -2178,7 +2187,7 @@ class Store:
                     ),
                     us.user_id = ANY(%s)
                 FROM user_settings us
-                ON CONFLICT(telegram_user_id) DO NOTHING
+                ON CONFLICT(id) DO NOTHING
                 """,
                 (now, now, admin_ids),
             )
@@ -2290,7 +2299,7 @@ class Store:
             rows = conn.execute(
                 """
                 WITH cohorts AS (
-                    SELECT telegram_user_id,
+                    SELECT id,
                            DATE(first_seen_at) AS cohort_date
                     FROM users
                     WHERE first_seen_at >= NOW() - make_interval(days => %s)
@@ -2300,21 +2309,21 @@ class Store:
                        COUNT(*) FILTER (
                            WHERE EXISTS (
                                SELECT 1 FROM usage_events e
-                               WHERE e.user_id = c.telegram_user_id
+                               WHERE e.user_id = c.id
                                  AND DATE(e.occurred_at) = c.cohort_date + 1
                            )
                        ) AS d1,
                        COUNT(*) FILTER (
                            WHERE EXISTS (
                                SELECT 1 FROM usage_events e
-                               WHERE e.user_id = c.telegram_user_id
+                               WHERE e.user_id = c.id
                                  AND DATE(e.occurred_at) = c.cohort_date + 7
                            )
                        ) AS d7,
                        COUNT(*) FILTER (
                            WHERE EXISTS (
                                SELECT 1 FROM usage_events e
-                               WHERE e.user_id = c.telegram_user_id
+                               WHERE e.user_id = c.id
                                  AND DATE(e.occurred_at) = c.cohort_date + 30
                            )
                        ) AS d30
@@ -2670,3 +2679,226 @@ class Store:
                 """,
                 (now, report_id),
             )
+
+    def resolve_or_create_identity(
+        self,
+        provider: str,
+        provider_id: str,
+        username: str | None = None,
+        first_name: str | None = None,
+    ) -> int:
+        now = datetime.now(timezone.utc)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id FROM user_identities WHERE provider = %s AND provider_id = %s",
+                (provider, provider_id),
+            ).fetchone()
+            if row is not None:
+                user_id = row["user_id"]
+                conn.execute(
+                    """
+                    UPDATE users SET
+                        last_seen_at = %s,
+                        username = COALESCE(%s, username),
+                        first_name = COALESCE(%s, first_name)
+                    WHERE id = %s
+                    """,
+                    (now, username, first_name, user_id),
+                )
+                return user_id
+
+            is_admin = False
+            if provider == "telegram":
+                try:
+                    is_admin = int(provider_id) in self._admin_telegram_ids
+                except ValueError:
+                    pass
+
+            user_row = conn.execute(
+                """
+                INSERT INTO users (username, first_name, first_seen_at, last_seen_at, is_admin)
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (username, first_name, now, now, is_admin),
+            ).fetchone()
+            user_id = user_row["id"]
+
+            conn.execute(
+                """
+                INSERT INTO user_identities (user_id, provider, provider_id)
+                VALUES (%s, %s, %s)
+                """,
+                (user_id, provider, provider_id),
+            )
+            return user_id
+
+    def get_telegram_provider_id(self, user_id: int) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT provider_id FROM user_identities WHERE user_id = %s AND provider = 'telegram'",
+                (user_id,),
+            ).fetchone()
+        return row["provider_id"] if row is not None else None
+
+    def link_identity(self, user_id: int, provider: str, provider_id: str) -> None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id FROM user_identities WHERE provider = %s AND provider_id = %s",
+                (provider, provider_id),
+            ).fetchone()
+            if row is not None:
+                linked_user_id = row["user_id"]
+                if linked_user_id == user_id:
+                    return
+                with conn.transaction():
+                    self._merge_accounts_conn(conn, primary_id=user_id, secondary_id=linked_user_id)
+                return
+
+            conn.execute(
+                """
+                INSERT INTO user_identities (user_id, provider, provider_id)
+                VALUES (%s, %s, %s)
+                """,
+                (user_id, provider, provider_id),
+            )
+
+    def _merge_accounts_conn(self, conn, primary_id: int, secondary_id: int) -> None:
+        conn.execute(
+            "UPDATE user_identities SET user_id = %s WHERE user_id = %s",
+            (primary_id, secondary_id),
+        )
+        conn.execute("DELETE FROM user_settings WHERE user_id = %s", (secondary_id,))
+
+        conn.execute(
+            """
+            DELETE FROM feature_flag_overrides WHERE user_id = %s AND feature_key IN (
+                SELECT feature_key FROM feature_flag_overrides WHERE user_id = %s
+            )
+            """,
+            (secondary_id, primary_id),
+        )
+        conn.execute(
+            "UPDATE feature_flag_overrides SET user_id = %s WHERE user_id = %s",
+            (primary_id, secondary_id),
+        )
+
+        conn.execute(
+            """
+            DELETE FROM feature_assignments WHERE user_id = %s AND feature_key IN (
+                SELECT feature_key FROM feature_assignments WHERE user_id = %s
+            )
+            """,
+            (secondary_id, primary_id),
+        )
+        conn.execute(
+            "UPDATE feature_assignments SET user_id = %s WHERE user_id = %s",
+            (primary_id, secondary_id),
+        )
+
+        conn.execute(
+            """
+            DELETE FROM experiment_assignments WHERE user_id = %s AND experiment_key IN (
+                SELECT experiment_key FROM experiment_assignments WHERE user_id = %s
+            )
+            """,
+            (secondary_id, primary_id),
+        )
+        conn.execute(
+            "UPDATE experiment_assignments SET user_id = %s WHERE user_id = %s",
+            (primary_id, secondary_id),
+        )
+
+        conn.execute(
+            """
+            DELETE FROM practice_turns WHERE user_id = %s AND idempotency_key IN (
+                SELECT idempotency_key FROM practice_turns WHERE user_id = %s
+            )
+            """,
+            (secondary_id, primary_id),
+        )
+        conn.execute(
+            "UPDATE practice_turns SET user_id = %s WHERE user_id = %s",
+            (primary_id, secondary_id),
+        )
+
+        for table in (
+            "chat_turns",
+            "conversation_history",
+            "usage_events",
+            "analytics_events",
+            "llm_logs",
+            "stt_logs",
+            "tts_logs",
+            "integration_errors",
+            "stt_reports",
+        ):
+            conn.execute(
+                f"UPDATE {table} SET user_id = %s WHERE user_id = %s",
+                (primary_id, secondary_id),
+            )
+
+        conn.execute("DELETE FROM users WHERE id = %s", (secondary_id,))
+
+    def insert_chat_turn(
+        self,
+        user_id: int,
+        input_source: str,
+        user_content: str,
+        ai_reply_text: str,
+        correction: dict | None = None,
+        has_audio: bool = False,
+        practice_turn_id: int | None = None,
+    ) -> int:
+        import json
+        correction_json = json.dumps(correction) if correction is not None else None
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO chat_turns
+                (user_id, input_source, user_content, ai_reply_text, correction, has_audio, practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                RETURNING id
+                """,
+                (user_id, input_source, user_content, ai_reply_text, correction_json, has_audio, practice_turn_id),
+            ).fetchone()
+        return int(row["id"])
+
+    def get_chat_history(
+        self, user_id: int, limit: int = 50, before_id: int | None = None
+    ) -> tuple[list[dict], int | None]:
+        query_limit = min(max(1, limit), 100)
+        params = [user_id]
+        where_clause = ""
+        if before_id is not None:
+            where_clause = "AND id < %s"
+            params.append(before_id)
+        params.append(query_limit + 1)
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT id, input_source, user_content, ai_reply_text, correction, has_audio, created_at
+                FROM chat_turns
+                WHERE user_id = %s {where_clause}
+                ORDER BY id DESC
+                LIMIT %s
+                """,
+                tuple(params),
+            ).fetchall()
+
+        turns = [dict(row) for row in rows]
+        next_cursor = None
+        if len(turns) > query_limit:
+            next_cursor = turns[query_limit - 1]["id"]
+            turns = turns[:query_limit]
+
+        return turns, next_cursor
+
+    def get_linked_providers(self, user_id: int) -> list[str]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT provider FROM user_identities WHERE user_id = %s",
+                (user_id,),
+            ).fetchall()
+        return [row["provider"] for row in rows]

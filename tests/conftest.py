@@ -43,7 +43,9 @@ TRUNCATE TABLE
     tts_logs,
     integration_errors,
     voice_transcript_meta,
-    stt_reports
+    stt_reports,
+    user_identities,
+    chat_turns
 RESTART IDENTITY
 """
 
@@ -132,4 +134,9 @@ def settings(database_url: str) -> Settings:
         google_billing_service_filter="Generative AI",
         railway_billing_api_token="",
         railway_billing_graphql_query="",
+        jwt_secret="test-secret-at-least-32-chars-long-1234567890",
+        jwt_algorithm="HS256",
+        allowed_origins=[],
+        google_client_id="google-client-id",
+        telegram_bot_token="test-bot-token",
     )

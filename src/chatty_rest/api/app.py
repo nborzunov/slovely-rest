@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -13,11 +14,12 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Request,
     Response,
     UploadFile,
 )
 
-from chatty_rest.api.auth import require_api_token
+from chatty_rest.api.auth import require_api_token, require_web_auth
 from chatty_rest.api.deps import AppState, get_state
 from chatty_rest.api.schemas import (
     AccessResponse,
@@ -60,6 +62,16 @@ from chatty_rest.api.schemas import (
     UserDetailResponse,
     UserListResponse,
     VoiceTranscriptionPut,
+    TelegramServiceAuthRequest,
+    TelegramServiceAuthResponse,
+    TelegramAuthRequest,
+    GoogleAuthRequest,
+    TokenResponse,
+    RefreshRequest,
+    LinkRequest,
+    UserMeResponse,
+    ChatTurnResponse,
+    HistoryResponse,
 )
 from chatty_rest.constants import PENDING_AWAITING_CUSTOM_TOPIC
 from chatty_rest.core.config_metadata import SECRET_CONFIG_KEYS, validate_config_value
@@ -456,8 +468,20 @@ def create_app(state: AppState) -> FastAPI:
         yield
         state.store.close()
 
+    from fastapi.middleware.cors import CORSMiddleware
+
+    origins = state.settings.allowed_origins
     app = FastAPI(title="Chatty REST API", version="0.4.0", lifespan=lifespan)
     app.state.chatty = state
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins if origins else ["http://localhost:5173", "http://localhost:3000"],
+        allow_origin_regex=r"^https?://localhost:\d+$" if not origins else None,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
@@ -480,7 +504,7 @@ def create_app(state: AppState) -> FastAPI:
         ids = sorted(s.runtime_config.admin_telegram_ids)
         return BotMetaResponse(admin_telegram_ids=list(ids))
 
-    @v1.post("/users/{user_id}/upsert")
+    @v1.post("/users/{user_id}/upsert", deprecated=True)
     async def upsert_user(
         user_id: int,
         body: UpsertUserRequest,
@@ -691,6 +715,15 @@ def create_app(state: AppState) -> FastAPI:
                 )
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         _apply_response_limits(response, s.runtime_config)
+        s.store.insert_chat_turn(
+            user_id=user_id,
+            input_source=body.input_source,
+            user_content=body.text,
+            ai_reply_text=response.reply,
+            correction=response.correction.model_dump(mode="json") if response.correction else None,
+            has_audio=response.reply_audio is not None,
+            practice_turn_id=practice_turn_id,
+        )
         if practice_turn_id is not None:
             is_degraded = response.tts_failed or response.voice_degraded
             practice_turn_status = "degraded" if is_degraded else "completed"
@@ -1385,6 +1418,205 @@ def create_app(state: AppState) -> FastAPI:
             offset=offset,
         )
         return AuditLogResponse(entries=entries, total=total)
+
+    # Public Auth endpoints (no static require_api_token dependency)
+    @app.post("/v1/auth/telegram", response_model=TokenResponse)
+    async def auth_telegram(
+        body: TelegramAuthRequest,
+        response: Response,
+        s: AppState = Depends(get_state),
+    ) -> TokenResponse:
+        from chatty_rest.auth.telegram_verify import verify_telegram_login
+        from chatty_rest.auth.tokens import issue_access_token, issue_refresh_token
+        
+        is_valid = verify_telegram_login(body.model_dump(), s.settings.telegram_bot_token)
+        if not is_valid:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+            
+        user_id = s.store.resolve_or_create_identity(
+            provider="telegram",
+            provider_id=str(body.id),
+            username=body.username,
+            first_name=body.first_name,
+        )
+        
+        access_token = issue_access_token(user_id, s.settings.jwt_secret, s.settings.jwt_algorithm)
+        redis_limiter = s.access_control._redis
+        redis_client = redis_limiter._client if redis_limiter is not None else None
+        refresh_token = issue_refresh_token(user_id, redis_client)
+        
+        response.set_cookie(
+            key="refresh_token",
+            value=refresh_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            max_age=30 * 24 * 3600,
+        )
+        return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+    @app.post("/v1/auth/google", response_model=TokenResponse)
+    async def auth_google(
+        body: GoogleAuthRequest,
+        response: Response,
+        s: AppState = Depends(get_state),
+    ) -> TokenResponse:
+        from chatty_rest.auth.google_verify import verify_google_token
+        from chatty_rest.auth.tokens import issue_access_token, issue_refresh_token
+        
+        redis_limiter = s.access_control._redis
+        redis_client = redis_limiter._client if redis_limiter is not None else None
+
+        try:
+            payload = verify_google_token(body.id_token, s.settings.google_client_id, redis_client)
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail=str(exc))
+            
+        sub = payload.get("sub")
+        email = payload.get("email")
+        first_name = payload.get("given_name") or payload.get("name")
+        
+        user_id = s.store.resolve_or_create_identity(
+            provider="google",
+            provider_id=sub,
+            username=email,
+            first_name=first_name,
+        )
+        
+        access_token = issue_access_token(user_id, s.settings.jwt_secret, s.settings.jwt_algorithm)
+        refresh_token = issue_refresh_token(user_id, redis_client)
+        
+        response.set_cookie(
+            key="refresh_token",
+            value=refresh_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            max_age=30 * 24 * 3600,
+        )
+        return TokenResponse(access_token=access_token, refresh_token=refresh_token)
+
+    @app.post("/v1/auth/refresh", response_model=TokenResponse)
+    async def auth_refresh(
+        request: Request,
+        response: Response,
+        body: RefreshRequest = None,
+        s: AppState = Depends(get_state),
+    ) -> TokenResponse:
+        from chatty_rest.auth.tokens import refresh_access_token
+        
+        refresh_token = request.cookies.get("refresh_token")
+        if not refresh_token and body is not None:
+            refresh_token = body.refresh_token
+            
+        if not refresh_token:
+            raise HTTPException(status_code=401, detail="Missing refresh token")
+            
+        redis_limiter = s.access_control._redis
+        redis_client = redis_limiter._client if redis_limiter is not None else None
+        
+        try:
+            access_token, new_refresh_token = refresh_access_token(
+                refresh_token,
+                redis_client,
+                s.settings.jwt_secret,
+                s.settings.jwt_algorithm,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=401, detail="Invalid refresh token") from exc
+            
+        response.set_cookie(
+            key="refresh_token",
+            value=new_refresh_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            max_age=30 * 24 * 3600,
+        )
+        return TokenResponse(access_token=access_token, refresh_token=new_refresh_token)
+
+    # Authenticated Auth endpoints (registered on v1)
+    @v1.post("/auth/telegram-service", response_model=TelegramServiceAuthResponse)
+    async def auth_telegram_service(
+        body: TelegramServiceAuthRequest,
+        s: AppState = Depends(get_state),
+    ) -> TelegramServiceAuthResponse:
+        user_id = s.store.resolve_or_create_identity(
+            provider="telegram",
+            provider_id=str(body.telegram_id),
+            username=body.username,
+            first_name=body.first_name,
+        )
+        return TelegramServiceAuthResponse(user_id=user_id)
+
+    @v1.post("/auth/logout")
+    async def auth_logout(
+        request: Request,
+        response: Response,
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> dict[str, str]:
+        from chatty_rest.auth.tokens import revoke_refresh_token
+        
+        refresh_token = request.cookies.get("refresh_token")
+        if refresh_token:
+            redis_limiter = s.access_control._redis
+            redis_client = redis_limiter._client if redis_limiter is not None else None
+            revoke_refresh_token(refresh_token, redis_client)
+            
+        response.delete_cookie(key="refresh_token")
+        return {"status": "ok"}
+
+    @v1.post("/auth/link")
+    async def auth_link(
+        body: LinkRequest,
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> dict[str, str]:
+        s.store.link_identity(user_id, body.provider, body.provider_id)
+        return {"status": "ok"}
+
+    # User details and history (JWT-authenticated)
+    @v1.get("/users/me", response_model=UserMeResponse)
+    async def users_me(
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> UserMeResponse:
+        user = s.store.get_user(user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        providers = s.store.get_linked_providers(user_id)
+        return UserMeResponse(
+            user_id=user.id,
+            created_at=user.first_seen_at,
+            last_seen_at=user.last_seen_at,
+            is_admin=user.is_admin,
+            linked_providers=providers,
+        )
+
+    @v1.get("/users/me/history", response_model=HistoryResponse)
+    async def users_me_history(
+        limit: int = 50,
+        before: int | None = None,
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> HistoryResponse:
+        turns, next_cursor = s.store.get_chat_history(user_id, limit, before)
+        formatted_turns = [
+            ChatTurnResponse(
+                id=turn["id"],
+                user_content=turn["user_content"],
+                input_source=turn["input_source"],
+                ai_reply_text=turn["ai_reply_text"],
+                correction=turn["correction"] if isinstance(turn["correction"], dict) else (
+                    json.loads(turn["correction"]) if turn["correction"] else None
+                ),
+                has_audio=turn["has_audio"],
+                created_at=turn["created_at"],
+            )
+            for turn in turns
+        ]
+        return HistoryResponse(turns=formatted_turns, next_cursor=next_cursor)
 
     app.include_router(v1, prefix="/v1")
     return app

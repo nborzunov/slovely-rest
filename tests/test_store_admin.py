@@ -7,7 +7,7 @@ from chatty_rest.core.store import Store
 
 def test_upsert_user_creates_and_updates(store: Store) -> None:
     user = store.upsert_user(42, username="alice", first_name="Alice")
-    assert user.telegram_user_id == 42
+    assert user.id == 42
     assert user.username == "alice"
     updated = store.upsert_user(42, username="alice2", first_name="Alice")
     assert updated.username == "alice2"

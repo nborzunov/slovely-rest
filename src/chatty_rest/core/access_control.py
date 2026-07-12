@@ -22,10 +22,17 @@ class AccessControlService:
         self._redis = redis_rate_limiter
 
     def is_admin_user(self, user: UserRecord) -> bool:
-        return (
-            user.is_admin
-            or user.telegram_user_id in self._runtime_config.admin_telegram_ids
-        )
+        if user.is_admin:
+            return True
+        if user.id in self._runtime_config.admin_telegram_ids:
+            return True
+        telegram_id = self._store.get_telegram_provider_id(user.id)
+        if telegram_id is not None:
+            try:
+                return int(telegram_id) in self._runtime_config.admin_telegram_ids
+            except ValueError:
+                pass
+        return False
 
     def check_general(self, user: UserRecord) -> AccessCheckResult:
         if self._is_banned(user):
@@ -38,7 +45,7 @@ class AccessControlService:
         general = self.check_general(user)
         if not general.allowed:
             return general
-        return self._check_rate_limits(user.telegram_user_id)
+        return self._check_rate_limits(user.id)
 
     def record_billable_usage(
         self, user_id: int, event_type: UsageEventType
@@ -75,7 +82,7 @@ class AccessControlService:
             and result.get("usage_recorded")
             and self._redis is not None
         ):
-            self._redis.record_usage(user.telegram_user_id)
+            self._redis.record_usage(user.id)
         return result
 
     def _is_banned(self, user: UserRecord) -> bool:

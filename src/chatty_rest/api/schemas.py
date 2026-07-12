@@ -382,3 +382,65 @@ class RuntimeConfigResponse(BaseModel):
     max_transcript_chars: int
     max_reply_audio_bytes: int
     admin_telegram_ids: str
+
+
+class TelegramServiceAuthRequest(BaseModel):
+    telegram_id: int
+    username: str | None = None
+    first_name: str | None = None
+
+
+class TelegramServiceAuthResponse(BaseModel):
+    user_id: int
+
+
+class TelegramAuthRequest(BaseModel):
+    id: int
+    first_name: str | None = None
+    last_name: str | None = None
+    username: str | None = None
+    photo_url: str | None = None
+    auth_date: int
+    hash: str
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str | None = None
+
+
+class LinkRequest(BaseModel):
+    provider: str
+    provider_id: str
+
+
+class UserMeResponse(BaseModel):
+    user_id: int
+    created_at: datetime
+    last_seen_at: datetime
+    is_admin: bool
+    linked_providers: list[str]
+
+
+class ChatTurnResponse(BaseModel):
+    id: int
+    user_content: str
+    input_source: str
+    ai_reply_text: str
+    correction: dict | None = None
+    has_audio: bool
+    created_at: datetime
+
+
+class HistoryResponse(BaseModel):
+    turns: list[ChatTurnResponse]
+    next_cursor: int | None = None

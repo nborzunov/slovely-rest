@@ -116,6 +116,11 @@ class Settings:
     google_billing_service_filter: str
     railway_billing_api_token: str
     railway_billing_graphql_query: str
+    jwt_secret: str
+    jwt_algorithm: str
+    allowed_origins: list[str]
+    google_client_id: str
+    telegram_bot_token: str
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -206,4 +211,9 @@ class Settings:
             ),
             railway_billing_api_token=_env_str("RAILWAY_BILLING_API_TOKEN"),
             railway_billing_graphql_query=_env_str("RAILWAY_BILLING_GRAPHQL_QUERY"),
+            jwt_secret=_env_str("JWT_SECRET", "test-secret-at-least-32-chars-long-1234567890"),
+            jwt_algorithm=_env_str("JWT_ALGORITHM", "HS256"),
+            allowed_origins=[x.strip() for x in _env_str("ALLOWED_ORIGINS").split(",") if x.strip()] if _env_str("ALLOWED_ORIGINS") else [],
+            google_client_id=_env_str("GOOGLE_CLIENT_ID"),
+            telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
         )

@@ -114,7 +114,7 @@ UsageEventType = Literal["message", "voice_message"]
 
 
 class UserRecord(BaseModel):
-    telegram_user_id: int
+    id: int
     username: str | None = None
     first_name: str | None = None
     first_seen_at: datetime

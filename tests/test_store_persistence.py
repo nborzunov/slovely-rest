@@ -17,7 +17,7 @@ def test_alembic_upgrade_idempotent(database_url: str) -> None:
             "SELECT version_num FROM alembic_version"
         ).fetchone()
     assert row is not None
-    assert row[0] == "005_prod_readiness"
+    assert row[0] == "006_unified_identity"
 
 
 def test_observability_rollout_schema(database_url: str) -> None:
@@ -44,6 +44,8 @@ def test_observability_rollout_schema(database_url: str) -> None:
         "retention_policies",
         "retention_run_history",
         "analytics_rollup_runs",
+        "user_identities",
+        "chat_turns",
     }
     expected_indexes = {
         "idx_analytics_events_feature_time",
@@ -63,6 +65,7 @@ def test_observability_rollout_schema(database_url: str) -> None:
         "idx_retention_run_history_category_time",
         "idx_analytics_rollups_freshness",
         "idx_analytics_rollup_runs_status_time",
+        "idx_chat_turns_user_created",
     }
     with psycopg.connect(database_url) as conn:
         tables = {
