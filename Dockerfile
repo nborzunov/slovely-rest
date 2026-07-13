@@ -11,7 +11,7 @@ COPY pyproject.toml README.md alembic.ini ./
 COPY alembic ./alembic
 COPY src ./src
 
-RUN --mount=type=cache,target=/root/.cache/pip \
+RUN --mount=type=cache,id=chatty-rest-pip-cache,target=/root/.cache/pip \
     pip install .
 
 COPY prompts ./prompts
