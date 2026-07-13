@@ -7,8 +7,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     FastAPI,
     File,
@@ -87,6 +89,7 @@ from chatty_rest.models import (
 from chatty_rest.stt.base import STTProviderError
 
 logger = logging.getLogger(__name__)
+_STT_FAILURE_MESSAGE = "We couldn't process your recording. Try to speak louder and more clearly."
 
 _SETTINGS_DISTRIBUTION_KEYS = (
     "level",
@@ -140,7 +143,6 @@ def _runtime_snapshot(rc: RuntimeConfig) -> RuntimeConfigResponse:
         history_limit=rc.history_limit,
         stt_provider=rc.stt_provider,
         stt_model=rc.stt_model,
-        stt_local_model=rc.stt_local_model,
         stt_prompt=rc.stt_prompt,
         tts_provider=rc.tts_provider,
         tts_model=rc.tts_model,
@@ -376,16 +378,6 @@ def _build_readiness_response(state: AppState) -> ReadinessResponse:
                         detail=f"remote worker unreachable: {exc}",
                     )
                 )
-    elif stt_provider == "local":
-        dependencies.append(
-            _dependency_status(
-                "stt_worker",
-                "ready" if settings.stt_local_enabled else "missing",
-                detail=settings.stt_local_model
-                if settings.stt_local_enabled
-                else "local STT is selected but disabled",
-            )
-        )
     else:
         dependencies.append(
             _dependency_status(
@@ -845,13 +837,24 @@ def create_app(state: AppState) -> FastAPI:
         try:
             result = await s.stt_provider.transcribe(
                 audio_bytes,
+                filename=file.filename,
+                content_type=file.content_type,
                 language="sl",
                 user_id=user_id,
                 previous_assistant_message=previous,
                 request_id=request_id,
             )
         except STTProviderError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
+            s.store.log_integration_error(
+                user_id=user_id,
+                step="voice.transcribe",
+                provider=s.runtime_config.stt_provider,
+                error_type=type(exc).__name__,
+                error_message=str(exc),
+                details=getattr(exc, "raw_response", None),
+                request_id=request_id,
+            )
+            raise HTTPException(status_code=502, detail=_STT_FAILURE_MESSAGE) from exc
         if len(result.text) > s.runtime_config.max_transcript_chars:
             raise HTTPException(status_code=413, detail="Transcript too large")
         if chat_id is not None and message_id is not None and voice_file_id:
@@ -870,9 +873,7 @@ def create_app(state: AppState) -> FastAPI:
             metadata={
                 "latency_ms": result.latency_ms,
                 "provider": s.runtime_config.stt_provider,
-                "model": s.runtime_config.stt_model
-                if s.runtime_config.stt_provider != "local"
-                else s.runtime_config.stt_local_model,
+                "model": s.runtime_config.stt_model,
                 "audio_size": len(audio_bytes),
             },
         )
@@ -969,10 +970,12 @@ def create_app(state: AppState) -> FastAPI:
         user = s.store.get_user(user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="User not found")
+        recent_turns, _next_cursor = s.store.get_chat_history(user_id, limit=50)
         return UserDetailResponse(
             user=user,
             settings=s.store.get_or_create_settings(user_id),
             total_messages=s.store.count_user_messages(user_id),
+            recent_turns=recent_turns,
         )
 
     @v1.post("/admin/users/{user_id}/ban")
@@ -1114,6 +1117,223 @@ def create_app(state: AppState) -> FastAPI:
             fallback_warnings=s.store.integration_fallback_warnings(days=days),
             architecture_health=s.store.architecture_health(days=days),
         )
+
+    @v1.post("/admin/stt-eval/run")
+    async def run_stt_eval(
+        background_tasks: BackgroundTasks,
+        body: dict,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        models = body.get("models", [])
+        if not models:
+            raise HTTPException(status_code=400, detail="Models list is required")
+
+        run_id = s.store.create_stt_eval_run()
+
+        from chatty_rest.core.eval_runner import run_stt_eval_benchmark
+
+        background_tasks.add_task(
+            run_stt_eval_benchmark,
+            settings=s.settings,
+            store=s.store,
+            models=models,
+            run_id=run_id,
+        )
+        return {"status": "ok", "run_id": run_id}
+
+    @v1.get("/admin/stt-eval/runs")
+    async def list_stt_eval_runs(
+        page: int = 1,
+        limit: int = 50,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        offset = max(0, page - 1) * limit
+        runs, total = s.store.list_stt_eval_runs(limit=limit, offset=offset)
+        return {"runs": runs, "total": total}
+
+    @v1.get("/admin/stt-eval/runs/{run_id}")
+    async def get_stt_eval_run(
+        run_id: int,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        models = s.store.get_stt_eval_run_models(run_id)
+        with s.store._connect() as conn:
+            row = conn.execute("SELECT status FROM stt_eval_runs WHERE id = %s", (run_id,)).fetchone()
+        status = row["status"] if row else "unknown"
+        return {"run_id": run_id, "models": models, "status": status}
+
+    @v1.get("/admin/stt-eval/runs/{run_id}/model/{provider_name}/{model_name:path}")
+    async def get_stt_eval_run_model_items(
+        run_id: int,
+        provider_name: str,
+        model_name: str,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        items = s.store.get_stt_eval_run_model_items(run_id, provider_name, model_name)
+        return {
+            "run_id": run_id,
+            "provider": provider_name,
+            "model": model_name,
+            "items": items,
+        }
+
+    @v1.post("/admin/stt-eval/items/{item_id}/retest")
+    async def retest_stt_eval_item(
+        item_id: int,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        item = s.store.get_stt_eval_item(item_id)
+        if not item:
+            raise HTTPException(status_code=404, detail="Item not found")
+
+        from pathlib import Path
+
+        samples_dir = Path(__file__).resolve().parents[2] / "eval" / "stt_samples"
+        if not samples_dir.is_dir():
+            samples_dir = Path.cwd() / "eval" / "stt_samples"
+
+        audio_file = samples_dir / item["audio_file"]
+        if not audio_file.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail=f"Audio file {item['audio_file']} not found on disk",
+            )
+
+        from chatty_rest.core.eval_runner import get_stt_provider
+        from chatty_rest.core.eval_metrics import calculate_wer, calculate_cer
+        from chatty_rest.core.eval_helpers import calculate_semantic_score
+        from chatty_rest.llm.factory import create_provider as create_llm_provider
+
+        try:
+            provider = get_stt_provider(
+                item["provider"], item["model"], s.settings, s.store
+            )
+            audio_bytes = audio_file.read_bytes()
+
+            result = await provider.transcribe(
+                audio_bytes,
+                filename=audio_file.name,
+                content_type=None,
+                language="sl",
+            )
+            transcription = result.text
+            latency_ms = result.latency_ms
+
+            wer = calculate_wer(item["ground_truth"], transcription)
+            cer = calculate_cer(item["ground_truth"], transcription)
+
+            llm_provider = create_llm_provider(s.settings, s.store)
+            semantic_score = await calculate_semantic_score(
+                item["ground_truth"], transcription, llm_provider
+            )
+
+            s.store.update_stt_eval_item(
+                item_id=item_id,
+                transcription=transcription,
+                raw_response=result.raw_response,
+                latency_ms=latency_ms,
+                error_message=None,
+                status="success",
+                wer=wer,
+                cer=cer,
+                semantic_score=semantic_score,
+            )
+            status_result = "success"
+            error_message = None
+        except Exception as exc:
+            logger.exception("STT retest item failed")
+            s.store.update_stt_eval_item(
+                item_id=item_id,
+                transcription=None,
+                raw_response=getattr(exc, "raw_response", None),
+                latency_ms=None,
+                error_message=str(exc),
+                status="failure",
+                wer=None,
+                cer=None,
+                semantic_score=None,
+            )
+            status_result = "failure"
+            error_message = str(exc)
+            wer = cer = semantic_score = latency_ms = transcription = None
+
+        return {
+            "status": "ok",
+            "item": {
+                "id": item_id,
+                "status": status_result,
+                "transcription": transcription,
+                "latency_ms": latency_ms,
+                "wer": wer,
+                "cer": cer,
+                "semantic_score": semantic_score,
+                "error_message": error_message,
+            },
+        }
+
+    @v1.get("/admin/stt-eval/latest")
+    async def get_stt_eval_latest(
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        latest_evals = s.store.get_latest_eval_for_models()
+        return {"latest_evals": latest_evals}
+
+    @v1.get("/admin/stt-eval/history/{provider_name}/{model_name:path}")
+    async def get_stt_eval_model_history(
+        provider_name: str,
+        model_name: str,
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        history = s.store.get_model_history(provider_name, model_name)
+        return {
+            "provider": provider_name,
+            "model": model_name,
+            "history": history,
+        }
+
+    @v1.get("/admin/stt-eval/gemini-models")
+    async def get_gemini_models(
+        s: AppState = Depends(get_state),
+    ) -> dict[str, Any]:
+        if not s.settings.gemini_api_key:
+            raise HTTPException(status_code=400, detail="GEMINI_API_KEY is not configured")
+
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.get(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    params={"key": s.settings.gemini_api_key},
+                )
+                response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text.strip() or f"Gemini models API HTTP {exc.response.status_code}"
+            raise HTTPException(status_code=502, detail=detail) from exc
+        except httpx.RequestError as exc:
+            raise HTTPException(status_code=502, detail="Gemini models API request failed") from exc
+
+        payload = response.json()
+        models = []
+        for item in payload.get("models", []):
+            name = str(item.get("name", "")).strip()
+            if not name:
+                continue
+            short_name = name.removeprefix("models/")
+            models.append(
+                {
+                    "name": name,
+                    "short_name": short_name,
+                    "display_name": item.get("displayName") or short_name,
+                    "description": item.get("description") or "",
+                    "supported_generation_methods": item.get("supportedGenerationMethods") or [],
+                }
+            )
+
+        models.sort(key=lambda row: row["short_name"])
+        return {
+            "models": models,
+            "total": len(models),
+        }
+
 
     @v1.post("/analytics/events", response_model=AnalyticsEventCreateResponse)
     async def create_analytics_event(

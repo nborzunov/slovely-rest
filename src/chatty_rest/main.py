@@ -74,11 +74,6 @@ def build_state(settings: Settings) -> AppState:
 
 def main() -> None:
     settings = Settings.from_env()
-    if settings.stt_provider == "local" and not settings.stt_local_enabled:
-        raise ValueError(
-            "STT_PROVIDER=local requires STT_LOCAL_ENABLED=true. "
-            "Use STT_PROVIDER=openai or enable local STT and rebuild with STT_LOCAL_ENABLED=1."
-        )
     if settings.stt_provider == "remote" and not settings.stt_remote_url:
         raise ValueError("STT_PROVIDER=remote requires STT_REMOTE_URL")
     upgrade_head(settings.database_url)

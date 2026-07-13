@@ -2902,3 +2902,290 @@ class Store:
                 (user_id,),
             ).fetchall()
         return [row["provider"] for row in rows]
+
+    def create_stt_eval_run(self) -> int:
+        from datetime import datetime, timezone
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO stt_eval_runs (status, created_at)
+                VALUES ('running', %s)
+                RETURNING id
+                """,
+                (datetime.now(timezone.utc),),
+            ).fetchone()
+        return int(row["id"])
+
+    def complete_stt_eval_run(self, run_id: int, status: str) -> None:
+        from datetime import datetime, timezone
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE stt_eval_runs
+                SET status = %s, completed_at = %s
+                WHERE id = %s
+                """,
+                (status, datetime.now(timezone.utc), run_id),
+            )
+
+    def add_stt_eval_item(
+        self,
+        *,
+        run_id: int,
+        provider: str,
+        model: str,
+        audio_file: str,
+        ground_truth: str,
+        transcription: str | None = None,
+        raw_response: str | None = None,
+        latency_ms: int | None = None,
+        error_message: str | None = None,
+        status: str,
+        wer: float | None = None,
+        cer: float | None = None,
+        semantic_score: int | None = None,
+    ) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO stt_eval_items (
+                    run_id, provider, model, audio_file, ground_truth, transcription,
+                    raw_response, latency_ms, error_message, status, wer, cer, semantic_score
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    run_id,
+                    provider,
+                    model,
+                    audio_file,
+                    ground_truth,
+                    transcription,
+                    raw_response,
+                    latency_ms,
+                    error_message,
+                    status,
+                    wer,
+                    cer,
+                    semantic_score,
+                ),
+            ).fetchone()
+        return int(row["id"])
+
+    def list_stt_eval_runs(self, limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+        with self._connect() as conn:
+            total_row = conn.execute("SELECT COUNT(*) AS c FROM stt_eval_runs").fetchone()
+            rows = conn.execute(
+                """
+                SELECT 
+                    r.id, 
+                    r.status, 
+                    r.created_at, 
+                    r.completed_at,
+                    COUNT(i.id) AS total_samples,
+                    string_agg(DISTINCT concat(i.provider, '/', i.model), ', ') AS models_evaluated,
+                    COALESCE(AVG(i.latency_ms), 0) AS avg_latency_ms,
+                    COALESCE(AVG(CASE WHEN i.status = 'success' THEN 100.0 ELSE 0.0 END), 0) AS success_rate,
+                    COALESCE(AVG(i.wer), 0) AS avg_wer,
+                    COALESCE(AVG(i.cer), 0) AS avg_cer,
+                    COALESCE(AVG(i.semantic_score), 0) AS avg_semantic_score
+                FROM stt_eval_runs r
+                LEFT JOIN stt_eval_items i ON r.id = i.run_id
+                GROUP BY r.id
+                ORDER BY r.created_at DESC
+                LIMIT %s OFFSET %s
+                """,
+                (limit, offset),
+            ).fetchall()
+        
+        runs = []
+        for row in rows:
+            d = dict(row)
+            d["success_rate"] = float(d["success_rate"])
+            d["avg_wer"] = float(d["avg_wer"])
+            d["avg_cer"] = float(d["avg_cer"])
+            d["avg_semantic_score"] = float(d["avg_semantic_score"])
+            d["avg_latency_ms"] = float(d["avg_latency_ms"])
+            d["models_evaluated"] = d["models_evaluated"].split(", ") if d["models_evaluated"] else []
+            runs.append(d)
+            
+        return runs, int(total_row["c"])
+
+    def get_stt_eval_run_models(self, run_id: int) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT 
+                    provider,
+                    model,
+                    COUNT(id) AS total_samples,
+                    SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success_count,
+                    COALESCE(AVG(latency_ms), 0) AS avg_latency_ms,
+                    COALESCE(AVG(wer), 0) AS avg_wer,
+                    COALESCE(AVG(cer), 0) AS avg_cer,
+                    COALESCE(AVG(semantic_score), 0) AS avg_semantic_score
+                FROM stt_eval_items
+                WHERE run_id = %s
+                GROUP BY provider, model
+                ORDER BY provider, model
+                """,
+                (run_id,),
+            ).fetchall()
+            
+        models = []
+        for row in rows:
+            d = dict(row)
+            d["success_count"] = int(d["success_count"])
+            d["avg_latency_ms"] = float(d["avg_latency_ms"])
+            d["avg_wer"] = float(d["avg_wer"])
+            d["avg_cer"] = float(d["avg_cer"])
+            d["avg_semantic_score"] = float(d["avg_semantic_score"])
+            models.append(d)
+            
+        return models
+
+    def get_stt_eval_run_model_items(self, run_id: int, provider: str, model: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, run_id, provider, model, audio_file, ground_truth, transcription,
+                       raw_response, latency_ms, error_message, status, wer, cer, semantic_score
+                FROM stt_eval_items
+                WHERE run_id = %s AND provider = %s AND model = %s
+                ORDER BY audio_file
+                """,
+                (run_id, provider, model),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_stt_eval_item(self, item_id: int) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM stt_eval_items WHERE id = %s",
+                (item_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_stt_eval_item(
+        self,
+        *,
+        item_id: int,
+        transcription: str | None,
+        raw_response: str | None,
+        latency_ms: int | None,
+        error_message: str | None,
+        status: str,
+        wer: float | None,
+        cer: float | None,
+        semantic_score: int | None,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE stt_eval_items
+                SET transcription = %s,
+                    raw_response = %s,
+                    latency_ms = %s,
+                    error_message = %s,
+                    status = %s,
+                    wer = %s,
+                    cer = %s,
+                    semantic_score = %s
+                WHERE id = %s
+                """,
+                (
+                    transcription,
+                    raw_response,
+                    latency_ms,
+                    error_message,
+                    status,
+                    wer,
+                    cer,
+                    semantic_score,
+                    item_id,
+                ),
+            )
+
+    def get_latest_eval_for_models(self) -> dict[str, dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                WITH latest_runs AS (
+                    SELECT DISTINCT ON (i.provider, i.model)
+                        i.provider,
+                        i.model,
+                        i.run_id,
+                        r.created_at
+                    FROM stt_eval_items i
+                    JOIN stt_eval_runs r ON i.run_id = r.id
+                    ORDER BY i.provider, i.model, r.created_at DESC, i.run_id DESC
+                )
+                SELECT
+                    lr.provider,
+                    lr.model,
+                    lr.run_id,
+                    AVG(i.wer) AS wer,
+                    AVG(i.cer) AS cer,
+                    AVG(i.semantic_score) AS semantic_score,
+                    AVG(i.latency_ms) AS latency_ms,
+                    CASE
+                        WHEN BOOL_AND(i.status = 'success') THEN 'success'
+                        ELSE 'failed'
+                    END AS status,
+                    lr.created_at
+                FROM latest_runs lr
+                JOIN stt_eval_items i
+                  ON i.run_id = lr.run_id
+                 AND i.provider = lr.provider
+                 AND i.model = lr.model
+                GROUP BY lr.provider, lr.model, lr.run_id, lr.created_at
+                ORDER BY lr.provider, lr.model
+                """
+            ).fetchall()
+        
+        res = {}
+        for row in rows:
+            d = dict(row)
+            d["wer"] = float(d["wer"]) if d["wer"] is not None else None
+            d["cer"] = float(d["cer"]) if d["cer"] is not None else None
+            d["semantic_score"] = float(d["semantic_score"]) if d["semantic_score"] is not None else None
+            d["latency_ms"] = float(d["latency_ms"]) if d["latency_ms"] is not None else None
+            # Return keyed by "provider/model" for easy frontend templates check
+            key = f"{d['provider']}/{d['model']}"
+            res[key] = d
+        return res
+
+    def get_model_history(self, provider: str, model: str) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT 
+                    r.id AS run_id,
+                    r.created_at,
+                    r.status AS run_status,
+                    COUNT(i.id) AS total_samples,
+                    SUM(CASE WHEN i.status = 'success' THEN 1 ELSE 0 END) AS success_count,
+                    COALESCE(AVG(i.latency_ms), 0) AS avg_latency_ms,
+                    COALESCE(AVG(i.wer), 0) AS avg_wer,
+                    COALESCE(AVG(i.cer), 0) AS avg_cer,
+                    COALESCE(AVG(i.semantic_score), 0) AS avg_semantic_score
+                FROM stt_eval_runs r
+                JOIN stt_eval_items i ON r.id = i.run_id
+                WHERE i.provider = %s AND i.model = %s
+                GROUP BY r.id, r.created_at, r.status
+                ORDER BY r.created_at DESC
+                """,
+                (provider, model),
+            ).fetchall()
+        
+        res = []
+        for row in rows:
+            d = dict(row)
+            d["success_count"] = int(d["success_count"])
+            d["avg_latency_ms"] = float(d["avg_latency_ms"])
+            d["avg_wer"] = float(d["avg_wer"])
+            d["avg_cer"] = float(d["avg_cer"])
+            d["avg_semantic_score"] = float(d["avg_semantic_score"])
+            res.append(d)
+        return res

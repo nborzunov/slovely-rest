@@ -45,7 +45,9 @@ TRUNCATE TABLE
     voice_transcript_meta,
     stt_reports,
     user_identities,
-    chat_turns
+    chat_turns,
+    stt_eval_items,
+    stt_eval_runs
 RESTART IDENTITY
 """
 
@@ -92,8 +94,6 @@ def settings(database_url: str) -> Settings:
         llm_provider="openai",
         stt_provider="openai",
         stt_model="whisper-1",
-        stt_local_model="samolego/whisper-small-slovenian",
-        stt_local_enabled=False,
         stt_prompt=DEFAULT_STT_PROMPT,
         tts_provider="openai",
         tts_model="tts-1",

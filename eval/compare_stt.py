@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare STT transcripts across OpenAI and local Slovenian Whisper models."""
+"""Compare STT transcripts across configured OpenAI transcription models."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from chatty_rest.config import Settings
 from chatty_rest.core.store import Store
-from chatty_rest.stt.factory import create_stt_provider
 from chatty_rest.stt.openai_provider import OpenAISTTProvider
 
 
@@ -43,18 +42,6 @@ async def compare(
                     )
                     print(f"[openai:{model}] {result.text}")
                 continue
-            if provider_name == "local":
-                provider = create_stt_provider(
-                    replace(settings, stt_provider="local"),
-                    store,
-                )
-                result = await provider.transcribe(
-                    audio,
-                    language=language,
-                    previous_assistant_message=previous,
-                )
-                print(f"[local:{settings.stt_local_model}] {result.text}")
-                continue
             print(f"[{provider_name}] unsupported provider", file=sys.stderr)
 
 
@@ -68,8 +55,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--providers",
-        default="local,openai",
-        help="Comma-separated providers: local, openai",
+        default="openai",
+        help="Comma-separated providers: openai",
     )
     parser.add_argument(
         "--models",

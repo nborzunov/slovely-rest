@@ -1,3 +1,4 @@
+## syntax=docker/dockerfile:1.7
 FROM python:3.11-slim
 
 RUN apt-get update \
@@ -9,15 +10,13 @@ WORKDIR /app
 COPY pyproject.toml README.md alembic.ini ./
 COPY alembic ./alembic
 COPY src ./src
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install .
+
 COPY prompts ./prompts
 COPY locales ./locales
-
-ARG STT_LOCAL_ENABLED=0
-RUN if [ "$STT_LOCAL_ENABLED" = "1" ]; then \
-      pip install --no-cache-dir ".[stt-local]"; \
-    else \
-      pip install --no-cache-dir .; \
-    fi
+COPY eval ./eval
 
 ENV PROMPTS_DIR=/app/prompts
 ENV LOCALES_DIR=/app/locales

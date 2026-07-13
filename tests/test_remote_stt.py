@@ -30,8 +30,6 @@ def settings() -> Settings:
         llm_provider="openai",
         stt_provider="remote",
         stt_model="whisper-1",
-        stt_local_model="samolego/whisper-small-slovenian",
-        stt_local_enabled=False,
         stt_prompt=DEFAULT_STT_PROMPT,
         tts_provider="openai",
         tts_model="tts-1",
@@ -90,6 +88,7 @@ def test_remote_provider_requires_url(settings: Settings) -> None:
 async def test_remote_provider_transcribe(monkeypatch, settings: Settings) -> None:
     store = _FakeStore()
     provider = RemoteSTTProvider(settings, store)
+    captured: dict = {}
 
     class FakeResponse:
         def raise_for_status(self) -> None:
@@ -106,12 +105,19 @@ async def test_remote_provider_transcribe(monkeypatch, settings: Settings) -> No
             return None
 
         async def post(self, *args, **kwargs):
+            captured.update(kwargs)
             return FakeResponse()
 
     monkeypatch.setattr("chatty_rest.stt.remote_provider.httpx.AsyncClient", lambda **kw: FakeClient())
-    result = await provider.transcribe(b"audio", language="sl")
+    result = await provider.transcribe(
+        b"audio",
+        filename="sample.mp3",
+        content_type="audio/mpeg",
+        language="sl",
+    )
     assert result.text == "Živjo"
     assert result.model == "whisper-test"
+    assert captured["files"]["audio"] == ("sample.mp3", b"audio", "audio/mpeg")
     assert store.stt_logs == [
         {
             "user_id": None,

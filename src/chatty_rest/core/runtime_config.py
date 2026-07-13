@@ -151,10 +151,6 @@ class RuntimeConfig:
         return self._get_str("stt_model", self._settings.stt_model)
 
     @property
-    def stt_local_model(self) -> str:
-        return self._get_str("stt_local_model", self._settings.stt_local_model)
-
-    @property
     def stt_prompt(self) -> str:
         return self._get_str("stt_prompt", self._settings.stt_prompt)
 

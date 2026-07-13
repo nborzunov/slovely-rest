@@ -17,7 +17,7 @@ def test_alembic_upgrade_idempotent(database_url: str) -> None:
             "SELECT version_num FROM alembic_version"
         ).fetchone()
     assert row is not None
-    assert row[0] == "006_unified_identity"
+    assert row[0] == "007_stt_eval"
 
 
 def test_observability_rollout_schema(database_url: str) -> None:

@@ -1,41 +1,57 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-
 from chatty_rest.core.store import Store
 
 
-def test_upsert_user_creates_and_updates(store: Store) -> None:
-    user = store.upsert_user(42, username="alice", first_name="Alice")
-    assert user.id == 42
-    assert user.username == "alice"
-    updated = store.upsert_user(42, username="alice2", first_name="Alice")
-    assert updated.username == "alice2"
+def test_get_latest_eval_for_models_uses_latest_run_averages(store: Store) -> None:
+    older_run_id = store.create_stt_eval_run()
+    latest_run_id = store.create_stt_eval_run()
 
+    store.add_stt_eval_item(
+        run_id=older_run_id,
+        provider="openai",
+        model="gpt-4o-transcribe",
+        audio_file="a.wav",
+        ground_truth="ena dva tri",
+        transcription="ena dva tri",
+        latency_ms=100,
+        status="success",
+        wer=0.01,
+        cer=0.02,
+        semantic_score=99,
+    )
+    store.add_stt_eval_item(
+        run_id=latest_run_id,
+        provider="openai",
+        model="gpt-4o-transcribe",
+        audio_file="b.wav",
+        ground_truth="ena dva tri",
+        transcription="ena dva tri",
+        latency_ms=200,
+        status="success",
+        wer=0.10,
+        cer=0.20,
+        semantic_score=80,
+    )
+    store.add_stt_eval_item(
+        run_id=latest_run_id,
+        provider="openai",
+        model="gpt-4o-transcribe",
+        audio_file="c.wav",
+        ground_truth="ena dva tri",
+        transcription="ena tri",
+        latency_ms=400,
+        status="success",
+        wer=0.30,
+        cer=0.40,
+        semantic_score=60,
+    )
 
-def test_usage_events_and_rate_count(store: Store) -> None:
-    store.upsert_user(1)
-    store.insert_usage_event(1, "message")
-    store.insert_usage_event(1, "voice_message")
-    since = datetime.now(timezone.utc) - timedelta(hours=1)
-    assert store.count_usage_events_since(1, since) == 2
+    latest = store.get_latest_eval_for_models()["openai/gpt-4o-transcribe"]
 
-
-def test_config_round_trip(store: Store) -> None:
-    store.set_config("bot_private", "true")
-    assert store.get_config("bot_private") == "true"
-    store.set_config("bot_private", "false")
-    assert store.get_config("bot_private") == "false"
-
-
-def test_ban_lifecycle(store: Store) -> None:
-    store.upsert_user(99)
-    until = datetime.now(timezone.utc) + timedelta(hours=1)
-    store.set_ban(99, ban_status="temporary", ban_until=until)
-    user = store.get_user(99)
-    assert user is not None
-    assert user.ban_status == "temporary"
-    store.clear_ban(99)
-    user = store.get_user(99)
-    assert user is not None
-    assert user.ban_status == "none"
+    assert latest["run_id"] == latest_run_id
+    assert latest["status"] == "success"
+    assert latest["latency_ms"] == 300.0
+    assert latest["wer"] == 0.20
+    assert latest["cer"] == 0.30
+    assert latest["semantic_score"] == 70.0

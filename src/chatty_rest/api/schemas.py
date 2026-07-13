@@ -218,6 +218,7 @@ class UserDetailResponse(BaseModel):
     user: UserRecord
     settings: UserSettings
     total_messages: int
+    recent_turns: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SttReportsResponse(BaseModel):
@@ -366,7 +367,6 @@ class RuntimeConfigResponse(BaseModel):
     history_limit: int
     stt_provider: str
     stt_model: str
-    stt_local_model: str
     stt_prompt: str
     tts_provider: str
     tts_model: str

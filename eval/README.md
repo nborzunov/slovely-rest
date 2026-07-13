@@ -49,8 +49,8 @@ Place sample voice clips in `eval/stt_samples/` (or pass paths on the command li
 ```bash
 export OPENAI_API_KEY=...
 export DATABASE_URL=postgresql://chatty:chatty@localhost:5432/chatty
-pip install -e ".[dev,stt-local]"   # stt-local for Slovenian Whisper
-python eval/compare_stt.py --providers local,openai --models gpt-4o-transcribe,whisper-1 path/to/sample.ogg
+pip install -e ".[dev]"
+python eval/compare_stt.py --providers openai --models gpt-4o-transcribe,whisper-1 path/to/sample.ogg
 ```
 
 Optional contextual prompt (simulates previous Chatty reply):
@@ -59,4 +59,4 @@ Optional contextual prompt (simulates previous Chatty reply):
 python eval/compare_stt.py --providers openai --context "Kako si danes?" sample.ogg
 ```
 
-Flip `STT_PROVIDER` (`local` or `openai`) and `STT_MODEL` in `.env` for production; STT logs record the model name per request. Voice messages longer than 60 seconds are rejected in the bot.
+Flip `STT_PROVIDER` (`openai` or `remote`) and `STT_MODEL` in `.env` for production; STT logs record the model name per request. Voice messages longer than 60 seconds are rejected in the bot.

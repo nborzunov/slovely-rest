@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import time
 
 import httpx
@@ -39,6 +40,8 @@ class RemoteSTTProvider:
         self,
         audio_bytes: bytes,
         *,
+        filename: str | None = None,
+        content_type: str | None = None,
         language: str = "sl",
         user_id: int | None = None,
         previous_assistant_message: str | None = None,
@@ -48,6 +51,8 @@ class RemoteSTTProvider:
         try:
             return await self._transcribe_remote(
                 audio_bytes,
+                filename=filename,
+                content_type=content_type,
                 language=language,
                 user_id=user_id,
                 previous_assistant_message=previous_assistant_message,
@@ -60,6 +65,8 @@ class RemoteSTTProvider:
             logger.warning("Remote STT failed (%s); falling back to OpenAI", exc)
             return await self._fallback_provider().transcribe(
                 audio_bytes,
+                filename=filename,
+                content_type=content_type,
                 language=language,
                 user_id=user_id,
                 previous_assistant_message=previous_assistant_message,
@@ -80,6 +87,8 @@ class RemoteSTTProvider:
         self,
         audio_bytes: bytes,
         *,
+        filename: str | None,
+        content_type: str | None,
         language: str,
         user_id: int | None,
         previous_assistant_message: str | None,
@@ -87,6 +96,8 @@ class RemoteSTTProvider:
         practice_turn_id: int | None,
     ) -> TranscriptionResult:
         started = time.perf_counter()
+        upload_filename = filename or "audio.ogg"
+        upload_content_type = content_type or mimetypes.guess_type(upload_filename)[0] or "application/octet-stream"
         headers: dict[str, str] = {}
         if self._remote_token:
             headers["Authorization"] = f"Bearer {self._remote_token}"
@@ -104,7 +115,7 @@ class RemoteSTTProvider:
                     f"{self._remote_url}/transcribe",
                     headers=headers,
                     data=data,
-                    files={"audio": ("audio.ogg", audio_bytes, "application/octet-stream")},
+                    files={"audio": (upload_filename, audio_bytes, upload_content_type)},
                 )
                 response.raise_for_status()
                 payload = response.json()
