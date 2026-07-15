@@ -122,6 +122,12 @@ class Settings:
     allowed_origins: list[str]
     google_client_id: str
     telegram_bot_token: str
+    audio_storage_endpoint: str = ""
+    audio_storage_region: str = "auto"
+    audio_storage_bucket: str = ""
+    audio_storage_access_key: str = ""
+    audio_storage_secret_key: str = ""
+    audio_storage_retention_hours: int = 24
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -218,4 +224,10 @@ class Settings:
             allowed_origins=[x.strip() for x in _env_str("ALLOWED_ORIGINS").split(",") if x.strip()] if _env_str("ALLOWED_ORIGINS") else [],
             google_client_id=_env_str("GOOGLE_CLIENT_ID"),
             telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
+            audio_storage_endpoint=_env_str("AUDIO_STORAGE_ENDPOINT"),
+            audio_storage_region=_env_str("AUDIO_STORAGE_REGION", "auto"),
+            audio_storage_bucket=_env_str("AUDIO_STORAGE_BUCKET"),
+            audio_storage_access_key=_env_str("AUDIO_STORAGE_ACCESS_KEY"),
+            audio_storage_secret_key=_env_str("AUDIO_STORAGE_SECRET_KEY"),
+            audio_storage_retention_hours=_env_int("AUDIO_STORAGE_RETENTION_HOURS", 24),
         )

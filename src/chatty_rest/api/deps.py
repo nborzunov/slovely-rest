@@ -16,6 +16,7 @@ from chatty_rest.i18n.translator import Translator
 from chatty_rest.llm.base import LLMProvider
 from chatty_rest.stt.base import STTProvider
 from chatty_rest.tts.base import TTSProvider
+from chatty_rest.audio_storage import TemporaryAudioStore
 
 
 @dataclass
@@ -32,6 +33,7 @@ class AppState:
     stt_provider: STTProvider
     tts_provider: TTSProvider
     translator: Translator
+    audio_store: TemporaryAudioStore | None = None
 
 
 def get_state(request: Request) -> AppState:

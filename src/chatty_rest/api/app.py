@@ -715,6 +715,7 @@ def create_app(state: AppState) -> FastAPI:
             correction=response.correction.model_dump(mode="json") if response.correction else None,
             has_audio=response.reply_audio is not None,
             practice_turn_id=practice_turn_id,
+            source_platform=body.source_platform,
         )
         if practice_turn_id is not None:
             is_degraded = response.tts_failed or response.voice_degraded
@@ -833,6 +834,21 @@ def create_app(state: AppState) -> FastAPI:
         audio_bytes = await file.read()
         if len(audio_bytes) > s.runtime_config.max_voice_bytes:
             raise HTTPException(status_code=413, detail="Voice payload too large")
+        staged_key: str | None = None
+        audio_store = getattr(s, "audio_store", None)
+        if audio_store is not None:
+            try:
+                staged = audio_store.put(
+                    audio_bytes, file.content_type or "application/octet-stream"
+                )
+                staged_key = staged.key
+                audio_bytes = audio_store.get(staged_key)
+            except Exception as exc:
+                logger.exception("Temporary audio staging failed")
+                raise HTTPException(
+                    status_code=502,
+                    detail="Temporary audio storage is unavailable",
+                ) from exc
         previous = s.store.get_last_assistant_message(user_id)
         try:
             result = await s.stt_provider.transcribe(
@@ -855,6 +871,14 @@ def create_app(state: AppState) -> FastAPI:
                 request_id=request_id,
             )
             raise HTTPException(status_code=502, detail=_STT_FAILURE_MESSAGE) from exc
+        finally:
+            if staged_key is not None:
+                try:
+                    audio_store.delete(staged_key)
+                except Exception:
+                    logger.exception(
+                        "Temporary audio deletion failed key=%s", staged_key
+                    )
         if len(result.text) > s.runtime_config.max_transcript_chars:
             raise HTTPException(status_code=413, detail="Transcript too large")
         if chat_id is not None and message_id is not None and voice_file_id:
@@ -1793,7 +1817,28 @@ def create_app(state: AppState) -> FastAPI:
         user_id: int = Depends(require_web_auth),
         s: AppState = Depends(get_state),
     ) -> dict[str, str]:
-        s.store.link_identity(user_id, body.provider, body.provider_id)
+        if body.provider == "telegram" and body.telegram is not None:
+            from chatty_rest.auth.telegram_verify import verify_telegram_login
+
+            payload = body.telegram.model_dump()
+            if not verify_telegram_login(payload, s.settings.telegram_bot_token):
+                raise HTTPException(status_code=401, detail="Invalid Telegram assertion")
+            provider_id = str(body.telegram.id)
+        elif body.provider == "google" and body.id_token:
+            from chatty_rest.auth.google_verify import verify_google_token
+
+            redis_limiter = s.access_control._redis
+            redis_client = redis_limiter._client if redis_limiter is not None else None
+            try:
+                payload = verify_google_token(
+                    body.id_token, s.settings.google_client_id, redis_client
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=401, detail="Invalid Google assertion") from exc
+            provider_id = str(payload["sub"])
+        else:
+            raise HTTPException(status_code=400, detail="Fresh provider assertion required")
+        s.store.link_identity(user_id, body.provider, provider_id)
         return {"status": "ok"}
 
     # User details and history (JWT-authenticated)
@@ -1827,6 +1872,7 @@ def create_app(state: AppState) -> FastAPI:
                 id=turn["id"],
                 user_content=turn["user_content"],
                 input_source=turn["input_source"],
+                source_platform=turn["source_platform"],
                 ai_reply_text=turn["ai_reply_text"],
                 correction=turn["correction"] if isinstance(turn["correction"], dict) else (
                     json.loads(turn["correction"]) if turn["correction"] else None
@@ -1837,6 +1883,52 @@ def create_app(state: AppState) -> FastAPI:
             for turn in turns
         ]
         return HistoryResponse(turns=formatted_turns, next_cursor=next_cursor)
+
+    @v1.get("/me/settings", response_model=UserSettings)
+    async def web_settings(
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> UserSettings:
+        return s.settings_service.get_settings(user_id)
+
+    @v1.patch("/me/settings", response_model=UserSettings)
+    async def web_update_settings(
+        body: SettingsPatch,
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> UserSettings:
+        return await patch_settings(user_id=user_id, body=body, s=s)
+
+    @v1.post("/me/reset-conversation", response_model=UserSettings)
+    async def web_reset_conversation(
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> UserSettings:
+        return s.settings_service.reset_conversation(user_id)
+
+    @v1.post("/me/messages", response_model=MessageApiResponse)
+    async def web_process_message(
+        body: ProcessMessageRequest,
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> MessageApiResponse:
+        body.source_platform = "web"
+        return await process_message(body=body, user_id=user_id, s=s)
+
+    @v1.post("/me/messages/opener", response_model=MessageApiResponse)
+    async def web_generate_opener(
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> MessageApiResponse:
+        return await generate_opener(user_id=user_id, s=s)
+
+    @v1.post("/me/voice/transcribe", response_model=TranscribeResponse)
+    async def web_transcribe_voice(
+        file: UploadFile = File(...),
+        user_id: int = Depends(require_web_auth),
+        s: AppState = Depends(get_state),
+    ) -> TranscribeResponse:
+        return await transcribe_voice(user_id=user_id, file=file, s=s)
 
     app.include_router(v1, prefix="/v1")
     return app
