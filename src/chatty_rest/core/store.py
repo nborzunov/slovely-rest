@@ -2863,6 +2863,7 @@ class Store:
         correction: dict | None = None,
         has_audio: bool = False,
         practice_turn_id: int | None = None,
+        source_platform: str = "telegram",
     ) -> int:
         import json
         correction_json = json.dumps(correction) if correction is not None else None
@@ -2870,11 +2871,11 @@ class Store:
             row = conn.execute(
                 """
                 INSERT INTO chat_turns
-                (user_id, input_source, user_content, ai_reply_text, correction, has_audio, practice_turn_id, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                (user_id, input_source, source_platform, user_content, ai_reply_text, correction, has_audio, practice_turn_id, created_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
                 RETURNING id
                 """,
-                (user_id, input_source, user_content, ai_reply_text, correction_json, has_audio, practice_turn_id),
+                (user_id, input_source, source_platform, user_content, ai_reply_text, correction_json, has_audio, practice_turn_id),
             ).fetchone()
         return int(row["id"])
 
@@ -2892,7 +2893,7 @@ class Store:
         with self._connect() as conn:
             rows = conn.execute(
                 f"""
-                SELECT id, input_source, user_content, ai_reply_text, correction, has_audio, created_at
+                SELECT id, input_source, source_platform, user_content, ai_reply_text, correction, has_audio, created_at
                 FROM chat_turns
                 WHERE user_id = %s {where_clause}
                 ORDER BY id DESC

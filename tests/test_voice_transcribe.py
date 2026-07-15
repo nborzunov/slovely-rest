@@ -10,6 +10,7 @@ from chatty_rest.api.app import create_app
 from chatty_rest.api.deps import AppState
 from chatty_rest.stt.base import STTProviderError
 from chatty_rest.stt.base import TranscriptionResult
+from chatty_rest.audio_storage import InMemoryAudioStore
 
 
 @dataclass
@@ -50,6 +51,31 @@ def test_voice_transcribe_returns_text(api_client: TestClient, settings) -> None
     body = response.json()
     assert body["text"] == "Kako si?"
     assert body["latency_ms"] == 120
+
+
+def test_voice_transcribe_deletes_temporary_audio(settings) -> None:
+    store = MagicMock()
+    store.get_last_assistant_message.return_value = None
+    stt = MagicMock()
+    stt.transcribe = AsyncMock(
+        return_value=TranscriptionResult(text="Dober dan", latency_ms=80, model="test")
+    )
+    rc = MagicMock()
+    rc.max_voice_bytes = settings.max_voice_bytes
+    rc.max_transcript_chars = settings.max_transcript_chars
+    audio_store = InMemoryAudioStore()
+    state = _FakeState(settings=settings, store=store, stt_provider=stt, runtime_config=rc)
+    state.audio_store = audio_store  # type: ignore[attr-defined]
+    client = TestClient(create_app(state))  # type: ignore[arg-type]
+
+    response = client.post(
+        "/v1/voice/transcribe?user_id=42",
+        headers={"Authorization": f"Bearer {settings.rest_api_token}"},
+        files={"file": ("voice.ogg", b"temporary", "audio/ogg")},
+    )
+
+    assert response.status_code == 200
+    assert audio_store._objects == {}
 
 
 def test_voice_transcribe_returns_friendly_error_and_logs_integration_error(settings) -> None:

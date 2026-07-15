@@ -53,6 +53,7 @@ class ProcessMessageRequest(BaseModel):
     text: str
     correction_mode: str
     input_source: Literal["text", "voice"] = "text"
+    source_platform: Literal["telegram", "web"] = "telegram"
     stt_ms: int | None = None
     record_usage: bool = True
     request_id: str | None = None
@@ -419,8 +420,9 @@ class RefreshRequest(BaseModel):
 
 
 class LinkRequest(BaseModel):
-    provider: str
-    provider_id: str
+    provider: Literal["telegram", "google"]
+    telegram: TelegramAuthRequest | None = None
+    id_token: str | None = None
 
 
 class UserMeResponse(BaseModel):
@@ -435,6 +437,7 @@ class ChatTurnResponse(BaseModel):
     id: int
     user_content: str
     input_source: str
+    source_platform: Literal["telegram", "web"]
     ai_reply_text: str
     correction: dict | None = None
     has_audio: bool

@@ -133,7 +133,7 @@ def test_refresh_token_rotation(settings, store):
     assert r2.status_code == 401
 
 
-def test_link_identity_and_merge(settings, store):
+def test_link_identity_and_merge(settings, store, monkeypatch):
     state = build_state(settings)
     client = TestClient(create_app(state))
 
@@ -143,17 +143,21 @@ def test_link_identity_and_merge(settings, store):
     secondary_id = store.resolve_or_create_identity("google", "g-999", "secondary_goog", "S")
 
     # Insert chat turns for both users
-    store.insert_chat_turn(primary_id, "text", "hello", "hi")
-    store.insert_chat_turn(secondary_id, "text", "second-hello", "second-hi")
+    store.insert_chat_turn(primary_id, "text", "hello", "hi", source_platform="telegram")
+    store.insert_chat_turn(secondary_id, "text", "second-hello", "second-hi", source_platform="web")
 
     # Authenticate as primary user
     access_token = issue_access_token(primary_id, settings.jwt_secret, settings.jwt_algorithm)
 
     # Link the google provider of the secondary user to the primary user
+    monkeypatch.setattr(
+        "chatty_rest.auth.google_verify.verify_google_token",
+        lambda *_args: {"sub": "g-999", "email": "linked@example.test"},
+    )
     r = client.post(
         "/v1/auth/link",
         headers={"Authorization": f"Bearer {access_token}"},
-        json={"provider": "google", "provider_id": "g-999"},
+        json={"provider": "google", "id_token": "verified-google-token"},
     )
     assert r.status_code == 200
 
@@ -178,6 +182,25 @@ def test_link_identity_and_merge(settings, store):
     user_contents = {turn["user_content"] for turn in turns}
     assert "hello" in user_contents
     assert "second-hello" in user_contents
+    assert {turn["source_platform"] for turn in turns} == {"telegram", "web"}
 
     # The secondary user record should have been deleted from DB
     assert store.get_user(secondary_id) is None
+
+
+def test_web_settings_are_scoped_to_authenticated_internal_user(settings, store):
+    state = build_state(settings)
+    client = TestClient(create_app(state))
+    user_id = store.resolve_or_create_identity("telegram", "shared-42", "learner", "Learner")
+    token = issue_access_token(user_id, settings.jwt_secret, settings.jwt_algorithm)
+
+    response = client.patch(
+        "/v1/me/settings",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"level": "advanced", "ui_lang": "sl"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["user_id"] == user_id
+    assert store.get_settings(user_id).level == "advanced"
+    assert store.get_settings(user_id).ui_lang == "sl"

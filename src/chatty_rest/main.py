@@ -21,6 +21,7 @@ from chatty_rest.i18n.translator import Translator
 from chatty_rest.llm.factory import create_provider
 from chatty_rest.stt.factory import create_stt_provider
 from chatty_rest.tts.factory import create_tts_provider
+from chatty_rest.audio_storage import create_temporary_audio_store
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -69,6 +70,7 @@ def build_state(settings: Settings) -> AppState:
         stt_provider=stt_provider,
         tts_provider=tts_provider,
         translator=translator,
+        audio_store=create_temporary_audio_store(settings),
     )
 
 
