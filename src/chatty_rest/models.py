@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -166,3 +166,12 @@ def validate_pronouns(value: str) -> Pronouns:
     if value not in PRONOUNS:
         raise ValueError(f"Invalid pronouns: {value}")
     return value  # type: ignore[return-value]
+
+
+class PhraseOfTheDayRecord(BaseModel):
+    id: int
+    phrase_text: str
+    date_sent: date
+    useful_count: int = 0
+    not_useful_count: int = 0
+    telegram_broadcasted: bool = False

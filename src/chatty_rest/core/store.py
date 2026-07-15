@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
@@ -1278,6 +1278,20 @@ class Store:
                 (user_id,),
             ).fetchone()
         return self._row_to_user(row)
+
+    def get_active_telegram_user_ids(self, days: int = 3) -> list[int]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT ui.provider_id
+                FROM user_identities ui
+                JOIN chat_turns ct ON ui.user_id = ct.user_id
+                WHERE ui.provider = 'telegram'
+                  AND ct.created_at >= NOW() - %s
+                """,
+                (timedelta(days=days),)
+            ).fetchall()
+        return [int(row["provider_id"]) for row in rows if row["provider_id"].isdigit()]
 
     def get_user(self, user_id: int) -> UserRecord | None:
         with self._connect() as conn:
@@ -3189,3 +3203,54 @@ class Store:
             d["avg_semantic_score"] = float(d["avg_semantic_score"])
             res.append(d)
         return res
+
+    def insert_phrase_of_the_day(self, phrase_text: str, translation: str, examples: list[str], date_sent: datetime) -> dict:
+        with self._connect() as conn:
+            return conn.execute(
+                """
+                INSERT INTO phrase_of_the_day (phrase_text, translation, examples, date_sent)
+                VALUES (%s, %s, %s, %s)
+                RETURNING *
+                """,
+                (phrase_text, translation, Jsonb(examples) if examples else None, date_sent),
+            ).fetchone()
+
+    def get_phrase_of_the_day(self, date_sent: date) -> dict | None:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT * FROM phrase_of_the_day WHERE date(date_sent) = %s", (date_sent,)
+            ).fetchone()
+
+    def get_pending_phrase_broadcast(self) -> dict | None:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT * FROM phrase_of_the_day WHERE telegram_broadcasted = FALSE ORDER BY date_sent ASC LIMIT 1"
+            ).fetchone()
+
+    def mark_phrase_broadcasted(self, phrase_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE phrase_of_the_day SET telegram_broadcasted = TRUE WHERE id = %s",
+                (phrase_id,)
+            )
+
+    def get_all_phrases_of_the_day(self) -> list[dict]:
+        with self._connect() as conn:
+            return conn.execute(
+                "SELECT * FROM phrase_of_the_day ORDER BY date_sent DESC"
+            ).fetchall()
+
+    def increment_phrase_useful(self, phrase_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE phrase_of_the_day SET useful_count = useful_count + 1 WHERE id = %s",
+                (phrase_id,)
+            )
+
+    def increment_phrase_not_useful(self, phrase_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE phrase_of_the_day SET not_useful_count = not_useful_count + 1 WHERE id = %s",
+                (phrase_id,)
+            )
+

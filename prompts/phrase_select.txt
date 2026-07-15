@@ -1,0 +1,10 @@
+You are an expert Slovenian language tutor. Below is a list of 10 generated Slovenian phrases. 
+
+Your task is to select the single best phrase to send to an intermediate learner as their "Phrase of the Day". Choose the one that is most practical, commonly used in everyday conversation, and interesting to learn.
+
+Phrases:
+{phrases}
+
+Respond ONLY with a JSON object containing the selected phrase text in Slovenian, a brief translation/explanation in English, and an array of exactly 2 (NO MORE, NO LESS) useful Slovenian examples of how to use it in a sentence (with English translations in parentheses).
+Format:
+{"phrase": "the phrase in slovenian", "translation": "english translation", "examples": ["Example 1 in Slovenian (English translation)", "Example 2 in Slovenian (English translation)"]}

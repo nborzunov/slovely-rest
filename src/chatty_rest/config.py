@@ -98,6 +98,7 @@ class Settings:
     prompts_dir: Path
     locales_dir: Path
     rest_api_token: str
+    allow_multiple_phrases_per_day: bool
     telegram_rest_api_token: str
     admin_rest_api_token: str
     worker_rest_api_token: str
@@ -218,4 +219,5 @@ class Settings:
             allowed_origins=[x.strip() for x in _env_str("ALLOWED_ORIGINS").split(",") if x.strip()] if _env_str("ALLOWED_ORIGINS") else [],
             google_client_id=_env_str("GOOGLE_CLIENT_ID"),
             telegram_bot_token=_env_str("TELEGRAM_BOT_TOKEN"),
+            allow_multiple_phrases_per_day=_env_str("ALLOW_MULTIPLE_PHRASES_PER_DAY", "false").lower() == "true",
         )

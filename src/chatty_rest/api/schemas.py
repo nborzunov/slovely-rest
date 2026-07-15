@@ -444,3 +444,22 @@ class ChatTurnResponse(BaseModel):
 class HistoryResponse(BaseModel):
     turns: list[ChatTurnResponse]
     next_cursor: int | None = None
+
+
+from datetime import date, datetime
+class PhraseOfTheDayResponse(BaseModel):
+    id: int
+    phrase_text: str
+    date_sent: datetime
+    translation: str | None = None
+    examples: list[str] | None = None
+    useful_count: int
+    not_useful_count: int
+    telegram_broadcasted: bool
+
+class PhraseOfTheDayListResponse(BaseModel):
+    phrases: list[PhraseOfTheDayResponse]
+
+class PhraseFeedbackRequest(BaseModel):
+    phrase_id: int
+    action: Literal["useful", "not_useful"]

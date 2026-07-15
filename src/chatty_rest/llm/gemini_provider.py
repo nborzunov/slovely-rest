@@ -93,10 +93,14 @@ class GeminiProvider:
             )
             content = (response.text or "").strip()
         except Exception as exc:  # noqa: BLE001
-            logger.exception("Gemini API error")
+            is_transient = is_transient_llm_error(exc)
+            if is_transient:
+                logger.warning(f"Gemini API error (transient): {exc}")
+            else:
+                logger.exception("Gemini API error")
             raise LLMProviderError(
                 "Language model request failed.",
-                retryable=is_transient_llm_error(exc),
+                retryable=is_transient,
             ) from exc
         latency_ms = int((time.perf_counter() - started) * 1000)
         self._log(

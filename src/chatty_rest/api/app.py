@@ -51,6 +51,9 @@ from chatty_rest.api.schemas import (
     HealthResponse,
     IntegrationErrorsResponse,
     MessageApiResponse,
+    PhraseOfTheDayListResponse,
+    PhraseOfTheDayResponse,
+    PhraseFeedbackRequest,
     ProcessMessageRequest,
     ReadinessDependencyStatus,
     ReadinessResponse,
@@ -1837,6 +1840,50 @@ def create_app(state: AppState) -> FastAPI:
             for turn in turns
         ]
         return HistoryResponse(turns=formatted_turns, next_cursor=next_cursor)
+
+    @v1.post("/admin/phrase-of-the-day/trigger", response_model=PhraseOfTheDayResponse)
+    def trigger_phrase_of_the_day(
+        s: AppState = Depends(get_state)
+    ) -> PhraseOfTheDayResponse:
+        from chatty_rest.core.phrase_service import PhraseService
+        service = PhraseService(s.store, s.settings)
+        record = service.generate_and_broadcast_daily_phrase()
+        if not record:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail="Phrase already generated for today")
+        return PhraseOfTheDayResponse(**record)
+
+    @v1.get("/admin/phrase-of-the-day/pending-broadcast", response_model=PhraseOfTheDayResponse | None)
+    async def get_pending_broadcast(s: AppState = Depends(get_state)) -> PhraseOfTheDayResponse | None:
+        record = s.store.get_pending_phrase_broadcast()
+        return PhraseOfTheDayResponse(**record) if record else None
+
+    @v1.post("/admin/phrase-of-the-day/{phrase_id}/mark-broadcasted")
+    async def mark_phrase_broadcasted(phrase_id: int, s: AppState = Depends(get_state)) -> dict:
+        s.store.mark_phrase_broadcasted(phrase_id)
+        return {"status": "ok"}
+
+    @v1.get("/users/telegram-ids")
+    async def get_all_telegram_ids(s: AppState = Depends(get_state)) -> list[int]:
+        return s.store.get_active_telegram_user_ids(days=3)
+
+    @v1.get("/admin/phrase-of-the-day", response_model=PhraseOfTheDayListResponse)
+    async def get_phrases_of_the_day(
+        s: AppState = Depends(get_state)
+    ) -> PhraseOfTheDayListResponse:
+        records = s.store.get_all_phrases_of_the_day()
+        return PhraseOfTheDayListResponse(phrases=[PhraseOfTheDayResponse(**r) for r in records])
+
+    @v1.post("/telegram/callback-query/phrase-feedback")
+    async def handle_phrase_feedback(
+        req: PhraseFeedbackRequest,
+        s: AppState = Depends(get_state)
+    ) -> dict:
+        if req.action == "useful":
+            s.store.increment_phrase_useful(req.phrase_id)
+        elif req.action == "not_useful":
+            s.store.increment_phrase_not_useful(req.phrase_id)
+        return {"status": "ok"}
 
     app.include_router(v1, prefix="/v1")
     return app
