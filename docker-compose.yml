@@ -17,10 +17,14 @@ services:
 
   rest:
     build: .
-    env_file: .env
+    env_file:
+      - .env.defaults
+      - .env
     environment:
       DATABASE_URL: postgresql://chatty:chatty@db:5432/chatty
       PORT: "8080"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in chatty-rest/.env (minimum 16 characters)}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in chatty-rest/.env}
     ports:
       - "8080:8080"
     depends_on:

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+
+import { loadConfig } from "../src/config.js";
+
+const base = {
+  DATABASE_URL: "postgresql://postgres:postgres@localhost/chatty",
+  REST_API_TOKEN: "rest-token",
+  JWT_SECRET: "0123456789abcdef",
+  OPENROUTER_API_KEY: "openrouter-token",
+};
+
+describe("loadConfig", () => {
+  it("loads strict defaults and purpose models", () => {
+    const config = loadConfig(base);
+    expect(config.port).toBe(8080);
+    expect(config.openrouter.models.conversation).toContain("gemini");
+    expect(config.serviceTokens.get("rest-token")).toBe("internal");
+    expect(config.speech.sttProvider).toBe("chain");
+    expect(config.speech.sttModel).toBe("scribe_v2->fallback->gemini-3.1-pro-preview@high");
+  });
+
+  it("rejects an inverted pool range", () => {
+    expect(() =>
+      loadConfig({ ...base, DATABASE_POOL_MIN_SIZE: "5", DATABASE_POOL_MAX_SIZE: "2" }),
+    ).toThrow("DATABASE_POOL_MIN_SIZE");
+  });
+
+  it("retains the legacy ElevenLabs credential name used by existing deployments", () => {
+    expect(
+      loadConfig({ ...base, ELEVEN_API_KEY: "legacy-eleven-token" }).speech.elevenlabsApiKey,
+    ).toBe("legacy-eleven-token");
+    expect(
+      loadConfig({
+        ...base,
+        ELEVEN_API_KEY: "legacy-eleven-token",
+        ELEVENLABS_API_KEY: "canonical-eleven-token",
+      }).speech.elevenlabsApiKey,
+    ).toBe("canonical-eleven-token");
+  });
+});

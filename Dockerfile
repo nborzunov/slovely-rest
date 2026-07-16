@@ -1,25 +1,24 @@
 # syntax=docker/dockerfile:1.7
-FROM python:3.11-slim
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
-
+FROM node:22-bookworm-slim AS build
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY tsconfig.json eslint.config.js .prettierrc.json ./
+COPY typescript ./typescript
+RUN npm run build && npm prune --omit=dev
 
-COPY pyproject.toml README.md alembic.ini ./
-COPY alembic ./alembic
-COPY src ./src
-
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install .
-
+FROM node:22-bookworm-slim AS runtime
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/node_modules ./node_modules
+COPY package.json ./
+COPY .env.defaults ./
 COPY prompts ./prompts
 COPY locales ./locales
 COPY eval ./eval
-
-ENV PROMPTS_DIR=/app/prompts
-ENV LOCALES_DIR=/app/locales
-
 EXPOSE 8080
-CMD ["python", "-m", "chatty_rest"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+CMD ["node", "dist/main.js"]

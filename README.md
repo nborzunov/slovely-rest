@@ -6,50 +6,41 @@ JSON HTTP API — sole owner of PostgreSQL, runtime config, and the LLM/STT/TTS 
 
 ```bash
 cp .env.example .env
-pip install -e ".[dev]"
+# Safe defaults are committed in .env.defaults; keep only secrets and overrides in .env.
+npm install
 docker compose up db -d
-python -m chatty_rest
+npm run dev
 ```
 
-Schema is managed by Alembic. On startup, `chatty_rest` runs `alembic upgrade head`.
-
-Existing databases created by the monolith (inline SQL bootstrap) should be stamped once:
-
-```bash
-DATABASE_URL=postgresql://... alembic stamp head
-```
-
-Export OpenAPI snapshot to `chatty-spec`:
-
-```bash
-./scripts/export-openapi.sh
-```
+The production runtime is strict TypeScript, Fastify, Drizzle, and Node.js 22. Historical Alembic migrations remain in `alembic/` as the record of the deployed schema; Drizzle Kit is the sole migration authoring tool after the accepted cutover. The service validates the existing migration state and never changes the schema on startup.
 
 Health: `GET http://localhost:8080/health`
 
+Before deployment run `npm run check && npm run db:check`.
+
 All `/v1/*` routes require `Authorization: Bearer $REST_API_TOKEN`.
+
+## Text generation
+
+All conversation, correction, phrase-generation, and evaluation text requests use OpenRouter. Set `OPENROUTER_API_KEY` and `JWT_SECRET` (a random value of at least 16 characters). Safe model, provider, retry, and privacy defaults live in `.env.defaults`; environment variables override them. Prompt and response logging is disabled by default.
+
+OpenRouter is text-only. Speech providers are configured separately. The default production STT chain needs an ElevenLabs key (`ELEVEN_API_KEY`, retained for compatibility, or `ELEVENLABS_API_KEY`) and `GEMINI_API_KEY`.
 
 ## Speech-to-text (STT)
 
-Default STT is **OpenAI** (`STT_PROVIDER=openai`).
+Default STT is the restored quality-routed chain: **ElevenLabs Scribe v2 first**, then **Gemini 3.1 Pro Preview with high thinking** only when Scribe's word confidence is suspicious or the primary request fails. Gemini receives the Slovenian prompt and previous assistant context.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `STT_PROVIDER` | `openai` | `openai` or `remote` |
-| `STT_MODEL` | `gpt-4o-transcribe` | OpenAI transcription model id |
+| `STT_PROVIDER` | `chain` | `chain`, `openai`, `deepgram`, `elevenlabs`, or `gemini` |
+| `STT_MODEL` | `scribe_v2->fallback->gemini-3.1-pro-preview@high` | Speech transcription model or chain |
 | `STT_PROMPT` | built-in prompt | Prompt used to guide transcription |
 
-## Cost reporting
+The admin STT evaluator runs selected models against `eval/stt_samples`, stores every transcription and raw provider response, and calculates WER, CER, semantic score, and latency. Retesting one result does not run the whole corpus.
 
-The admin **Costs** page uses provider-reported billing data only; it does not estimate token spend from usage events.
+## Usage reporting
 
-| Source | Configuration | Notes |
-|--------|---------------|-------|
-| OpenAI | `OPENAI_ADMIN_API_KEY` | Reads the organization costs API. If this is empty, `OPENAI_API_KEY` is tried, but org billing usually requires an admin key. |
-| Gemini / Google | `GOOGLE_BILLING_PROJECT_ID`, `GOOGLE_BILLING_DATASET`, `GOOGLE_BILLING_TABLE`, `GOOGLE_BILLING_ACCESS_TOKEN` | Reads Google Cloud Billing export rows from BigQuery and filters `service.description` by `GOOGLE_BILLING_SERVICE_FILTER` (`Generative AI` by default). |
-| Railway | `RAILWAY_BILLING_API_TOKEN`, `RAILWAY_BILLING_GRAPHQL_QUERY` | Shown as unavailable until a stable exact billing query/source is confirmed. |
-
-The report also shows cost per active user and per billable user. Active users are users with any recent activity; billable users are users with message or voice-message events in the selected window.
+The admin **Costs** page currently reports internal usage and completed practice-turn counts. It does not claim provider billing totals or require billing-provider environment variables.
 
 ## Sibling repos
 
