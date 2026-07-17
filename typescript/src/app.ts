@@ -22,7 +22,7 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
   void app.register(cors, { origin: config.allowedOrigins, credentials: true });
   void app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
   void app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
-  app.decorate("services", createPlatformServices(database.pool));
+  app.decorate("services", createPlatformServices(database.pool, config));
   app.decorate("store", new Store(database.db, database.pool));
   registerCoreRoutes(app, config);
   registerAdminRoutes(app, config);

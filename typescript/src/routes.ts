@@ -1,8 +1,9 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { serviceAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { PaywallError } from "./subscription-service.js";
 
 const idParams = z.object({ user_id: z.coerce.number().int().positive() });
 const telegramIdentity = z.object({
@@ -199,8 +200,23 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     };
   });
 
-  app.get("/v1/admin/phrase-of-the-day/pending-broadcast", { preHandler: serviceAuth }, () =>
-    app.store.pendingPhrase(),
+  app.get(
+    "/v1/admin/phrase-of-the-day/pending-broadcast",
+    { preHandler: serviceAuth },
+    async () => {
+      const phrase = await app.store.pendingPhrase();
+      if (!phrase) return null;
+      return {
+        id: phrase.id,
+        phrase_text: phrase.phraseText,
+        translation: phrase.translation,
+        examples: phrase.examples,
+        date_sent: phrase.dateSent,
+        useful_count: phrase.usefulCount,
+        not_useful_count: phrase.notUsefulCount,
+        telegram_broadcasted: phrase.telegramBroadcasted,
+      };
+    },
   );
   app.post(
     "/v1/admin/phrase-of-the-day/:phrase_id/mark-broadcasted",
@@ -228,7 +244,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     },
   );
 
-  app.post("/v1/messages", { preHandler: serviceAuth }, async (request) => {
+  app.post("/v1/messages", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = z
       .object({ user_id: z.coerce.number().int().positive() })
       .parse(request.query);
@@ -239,7 +255,25 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
         input_source: z.enum(["text", "voice"]).default("text"),
       })
       .parse(request.body);
-    return app.messageService.practice(user_id, body.text, body.correction_mode, body.input_source);
+    try {
+      await app.services.subscriptions.assertCanPractice(user_id);
+    } catch (error) {
+      if (error instanceof PaywallError) {
+        return reply.status(403).send({ ...error.payload, request_id: request.id });
+      }
+      throw error;
+    }
+    const result = await app.messageService.practice(
+      user_id,
+      body.text,
+      body.correction_mode,
+      body.input_source,
+    );
+    await app.services.subscriptions.recordBillableUsage(
+      user_id,
+      body.input_source === "voice" ? "voice_message" : "message",
+    );
+    return result;
   });
 
   app.post("/v1/messages/opener", { preHandler: serviceAuth }, async (request) => {
@@ -332,4 +366,39 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       model: result.model,
     };
   });
+
+  app.post(
+    "/v1/webhooks/stripe",
+    {
+      preParsing: async (request, _reply, payload) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of payload) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+        }
+        const raw = Buffer.concat(chunks);
+        (request as FastifyRequest & { rawBody?: Buffer }).rawBody = raw;
+        const { Readable } = await import("node:stream");
+        return Readable.from(raw);
+      },
+    },
+    async (request, reply) => {
+      const signature = request.headers["stripe-signature"];
+      if (typeof signature !== "string") {
+        return reply.status(400).send({ detail: "Missing Stripe signature" });
+      }
+      const payload =
+        (request as FastifyRequest & { rawBody?: Buffer }).rawBody?.toString("utf8") ?? "";
+      try {
+        await app.services.subscriptions.handleStripeWebhook(payload, signature);
+        return reply.status(204).send();
+      } catch (error) {
+        const statusCode =
+          typeof error === "object" && error !== null && "statusCode" in error
+            ? Number(error.statusCode)
+            : 500;
+        const message = error instanceof Error ? error.message : "Stripe webhook failed";
+        return reply.status(statusCode >= 400 ? statusCode : 500).send({ detail: message });
+      }
+    },
+  );
 }

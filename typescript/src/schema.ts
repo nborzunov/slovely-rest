@@ -81,6 +81,21 @@ export const usageEvents = pgTable("usage_events", {
   occurredAt: timestamptz("occurred_at").notNull(),
 });
 
+export const subscriptions = pgTable(
+  "subscriptions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    provider: text("provider").notNull(),
+    providerId: text("provider_id").notNull(),
+    status: text("status").notNull(),
+    expiresAt: timestamptz("expires_at").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+    updatedAt: timestamptz("updated_at").notNull(),
+  },
+  (table) => [index("idx_subscriptions_user_status").on(table.userId, table.status)],
+);
+
 export const integrationErrors = pgTable("integration_errors", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   userId: bigint("user_id", { mode: "number" }),

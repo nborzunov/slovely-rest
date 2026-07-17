@@ -52,6 +52,12 @@ const schema = z.object({
   RATE_LIMIT_SHORT_HOURS: z.string().default("1"),
   RATE_LIMIT_LONG_COUNT: z.string().default("100"),
   RATE_LIMIT_LONG_DAYS: z.string().default("1"),
+  STRIPE_SECRET_KEY: z.string().default(""),
+  STRIPE_WEBHOOK_SECRET: z.string().default(""),
+  STRIPE_PRICE_ID: z.string().default(""),
+  SUBSCRIPTION_SUCCESS_URL: z.string().default("http://localhost:3000/account?subscribed=1"),
+  SUBSCRIPTION_CANCEL_URL: z.string().default("http://localhost:3000/account"),
+  SUBSCRIPTION_CHECKOUT_FALLBACK_URL: z.string().default(""),
   CORRECTION_TEMPERATURE: z.string().default("0.2"),
   CONVERSATION_TEMPERATURE: z.string().default("0.5"),
   HISTORY_LIMIT: z.string().default("20"),
@@ -136,6 +142,14 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       tts_provider: value.TTS_PROVIDER,
       tts_model: value.TTS_MODEL,
       tts_voice: value.TTS_VOICE,
+    },
+    stripe: {
+      secretKey: value.STRIPE_SECRET_KEY,
+      webhookSecret: value.STRIPE_WEBHOOK_SECRET,
+      priceId: value.STRIPE_PRICE_ID,
+      successUrl: value.SUBSCRIPTION_SUCCESS_URL,
+      cancelUrl: value.SUBSCRIPTION_CANCEL_URL,
+      checkoutFallbackUrl: value.SUBSCRIPTION_CHECKOUT_FALLBACK_URL || undefined,
     },
   };
 }

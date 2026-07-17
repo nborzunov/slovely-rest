@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 
 import type { Pool } from "pg";
 
+import { SubscriptionService } from "./subscription-service.js";
+import type { RestConfig } from "./config.js";
+
 export class RuntimeConfigService {
   constructor(private readonly pool: Pool) {}
 
@@ -84,13 +87,15 @@ export type PlatformServices = {
   accessControl: AccessControlService;
   analytics: AnalyticsService;
   rollouts: FeatureRolloutService;
+  subscriptions: SubscriptionService;
 };
 
-export function createPlatformServices(pool: Pool): PlatformServices {
+export function createPlatformServices(pool: Pool, config: RestConfig): PlatformServices {
   return {
     runtimeConfig: new RuntimeConfigService(pool),
     accessControl: new AccessControlService(pool),
     analytics: new AnalyticsService(pool),
     rollouts: new FeatureRolloutService(pool),
+    subscriptions: new SubscriptionService(pool, config.stripe),
   };
 }
