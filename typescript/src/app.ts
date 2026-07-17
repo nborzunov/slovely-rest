@@ -11,6 +11,7 @@ import { createPlatformServices } from "./platform-services.js";
 import { registerCoreRoutes } from "./routes.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerPublicAuthRoutes } from "./public-auth.js";
+import { registerUserRoutes } from "./user-routes.js";
 import { Store } from "./store.js";
 
 export function createApp(config: RestConfig, database: Database): FastifyInstance {
@@ -27,6 +28,7 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
   registerCoreRoutes(app, config);
   registerAdminRoutes(app, config);
   registerPublicAuthRoutes(app, config);
+  registerUserRoutes(app, config);
 
   app.addHook("onRequest", async (request, reply) => {
     reply.header("x-request-id", request.id);

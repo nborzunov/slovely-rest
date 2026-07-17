@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { userAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { FREE_TRIAL_BILLABLE_LIMIT } from "./subscription-service.js";
 
 const telegramSchema = z.object({
   id: z.number().int(),
@@ -114,12 +115,19 @@ export function registerPublicAuthRoutes(app: FastifyInstance, config: RestConfi
       "SELECT provider FROM user_identities WHERE user_id=$1 ORDER BY provider",
       [user.id],
     );
+    const [isPremium, billableUsage] = await Promise.all([
+      app.services.subscriptions.isPremium(user.id),
+      app.services.subscriptions.getLifetimeBillableUsage(user.id),
+    ]);
     return {
       user_id: user.id,
       created_at: user.first_seen_at,
       last_seen_at: user.last_seen_at,
       is_admin: user.is_admin,
       linked_providers: providers.rows.map((row) => row.provider),
+      is_premium: isPremium,
+      billable_usage: billableUsage,
+      free_trial_limit: FREE_TRIAL_BILLABLE_LIMIT,
     };
   });
   app.get("/v1/users/me/history", { preHandler: userAuth }, async (request, reply) => {

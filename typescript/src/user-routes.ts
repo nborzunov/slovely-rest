@@ -1,0 +1,97 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+
+import { userAuthenticator } from "./auth.js";
+import type { RestConfig } from "./config.js";
+import { PaywallError } from "./subscription-service.js";
+
+const practiceBody = z.object({
+  text: z.string().min(1).max(4000),
+  correction_mode: z.enum(["comprehensive", "critical"]),
+  input_source: z.enum(["text", "voice"]).default("text"),
+});
+
+function requireUserId(request: { principal?: { kind: string; userId?: number } }): number {
+  if (request.principal?.kind !== "user" || request.principal.userId === undefined) {
+    throw Object.assign(new Error("Unauthorized"), { statusCode: 401 });
+  }
+  return request.principal.userId;
+}
+
+export function registerUserRoutes(app: FastifyInstance, config: RestConfig): void {
+  const userAuth = userAuthenticator(config);
+
+  app.post("/v1/me/messages", { preHandler: userAuth }, async (request, reply) => {
+    const userId = requireUserId(request);
+    const body = practiceBody.parse(request.body);
+    try {
+      await app.services.subscriptions.assertCanPractice(userId);
+    } catch (error) {
+      if (error instanceof PaywallError) {
+        return reply.status(403).send({ ...error.payload, request_id: request.id });
+      }
+      throw error;
+    }
+    const result = await app.messageService.practice(
+      userId,
+      body.text,
+      body.correction_mode,
+      body.input_source,
+    );
+    await app.services.subscriptions.recordBillableUsage(
+      userId,
+      body.input_source === "voice" ? "voice_message" : "message",
+    );
+    return result;
+  });
+
+  app.post("/v1/me/messages/opener", { preHandler: userAuth }, async (request) => {
+    return app.messageService.opener(requireUserId(request));
+  });
+
+  app.post("/v1/me/voice/transcribe", { preHandler: userAuth }, async (request) => {
+    const userId = requireUserId(request);
+    const file = await request.file();
+    if (!file) throw Object.assign(new Error("Voice file is required"), { statusCode: 422 });
+    const bytes = new Uint8Array(await file.toBuffer());
+    if (bytes.byteLength > 20_000_000) {
+      throw Object.assign(new Error("Voice file is too large"), { statusCode: 413 });
+    }
+    const history = await app.store.getHistory(userId);
+    const previousAssistantMessage = [...history]
+      .reverse()
+      .find((item) => item.role === "assistant")?.content;
+    const result = await app.stt.transcribe(
+      bytes,
+      file.mimetype,
+      AbortSignal.timeout(config.speech.sttTimeoutMs),
+      previousAssistantMessage ? { previousAssistantMessage } : undefined,
+    );
+    await app.store.query(
+      `INSERT INTO stt_logs (user_id, model, audio_size, latency_ms, request_id, created_at)
+       VALUES ($1,$2,$3,$4,$5,NOW())`,
+      [userId, result.model, bytes.byteLength, result.latencyMs, request.id],
+    );
+    return {
+      text: result.text,
+      latency_ms: result.latencyMs,
+      provider: result.provider,
+      model: result.model,
+    };
+  });
+
+  app.get("/v1/me/subscription/checkout", { preHandler: userAuth }, async (request, reply) => {
+    const userId = requireUserId(request);
+    if (await app.services.subscriptions.isPremium(userId)) {
+      return reply.status(409).send({
+        detail: "This account already has an active subscription.",
+        managed_elsewhere: true,
+      });
+    }
+    const checkout_url = await app.services.subscriptions.createCheckoutSession(userId);
+    if (!checkout_url) {
+      return reply.status(503).send({ detail: "Subscription checkout is unavailable" });
+    }
+    return { checkout_url };
+  });
+}
