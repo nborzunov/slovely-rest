@@ -8,7 +8,8 @@ JSON HTTP API — sole owner of PostgreSQL, runtime config, and the LLM/STT/TTS 
 cp .env.example .env
 # Safe defaults are committed in .env.defaults; keep only secrets and overrides in .env.
 npm install
-docker compose up db -d
+npm run db:up
+npm run db:migrate
 npm run dev
 ```
 
@@ -54,5 +55,6 @@ The admin **Costs** page currently reports internal usage and completed practice
 ```bash
 cd ../chatty-stack   # clone chatty-slovenian as chatty-stack
 cp .env.example .env
-docker compose up --build
+./scripts/dev-up.sh
+./scripts/migrate-db.sh
 ```

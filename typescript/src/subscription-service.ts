@@ -120,6 +120,65 @@ export class SubscriptionService {
     );
   }
 
+  async listSubscriptions(userId: number): Promise<
+    Array<{
+      id: number;
+      user_id: number;
+      provider: string;
+      provider_id: string;
+      status: string;
+      expires_at: Date;
+      created_at: Date;
+      updated_at: Date;
+    }>
+  > {
+    const result = await this.pool.query<{
+      id: string;
+      user_id: string;
+      provider: string;
+      provider_id: string;
+      status: string;
+      expires_at: Date;
+      created_at: Date;
+      updated_at: Date;
+    }>(
+      `SELECT id, user_id, provider, provider_id, status, expires_at, created_at, updated_at
+       FROM subscriptions
+       WHERE user_id = $1
+       ORDER BY expires_at DESC`,
+      [userId],
+    );
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      user_id: Number(row.user_id),
+      provider: row.provider,
+      provider_id: row.provider_id,
+      status: row.status,
+      expires_at: row.expires_at,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
+  }
+
+  async grantManualSubscription(userId: number, expiresAt: Date): Promise<void> {
+    await this.upsertSubscription({
+      userId,
+      provider: "manual",
+      providerId: `manual-${userId}`,
+      status: "active",
+      expiresAt,
+    });
+  }
+
+  async revokeManualSubscription(userId: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE subscriptions
+       SET status = 'canceled', expires_at = NOW(), updated_at = NOW()
+       WHERE user_id = $1 AND provider = 'manual' AND status = 'active'`,
+      [userId],
+    );
+  }
+
   async createCheckoutSession(userId: number): Promise<string | null> {
     if (!this.stripe.secretKey || !this.stripe.priceId) {
       return this.stripe.checkoutFallbackUrl ?? null;

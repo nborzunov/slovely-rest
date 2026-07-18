@@ -243,11 +243,28 @@ export class MessageService {
       ],
     });
     await this.telemetry("conversation", result);
+    await this.store.appendHistory(userId, "assistant", result.value);
+
+    let audio: Uint8Array | undefined;
+    let ttsFailed = false;
+    const ttsStarted = performance.now();
+    if (settings.replyMode === "voice") {
+      try {
+        const speed = 0.9 * ({ slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1);
+        audio = await synthesizeSlovenian(this.config, result.value, speed, this.fetchImpl);
+      } catch {
+        ttsFailed = true;
+      }
+    }
+
     return {
       correction: null,
       reply: result.value,
-      tts_failed: false,
-      timings: {},
+      ...(audio ? { reply_audio_base64: Buffer.from(audio).toString("base64") } : {}),
+      tts_failed: ttsFailed,
+      timings: {
+        ...(audio ? { tts_ms: Math.round(performance.now() - ttsStarted) } : {}),
+      },
       integration_errors: [],
     };
   }

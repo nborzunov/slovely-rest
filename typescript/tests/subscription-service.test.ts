@@ -88,4 +88,37 @@ describe("SubscriptionService", () => {
       "message",
     ]);
   });
+
+  it("grants a manual subscription with a stable provider id", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+    });
+    const expiresAt = new Date("2027-01-01T00:00:00Z");
+    await service.grantManualSubscription(42, expiresAt);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO subscriptions"), [
+      42,
+      "manual",
+      "manual-42",
+      "active",
+      expiresAt,
+    ]);
+  });
+
+  it("revokes active manual subscriptions", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+    });
+    await service.revokeManualSubscription(42);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("UPDATE subscriptions"), [42]);
+  });
 });

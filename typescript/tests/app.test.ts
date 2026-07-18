@@ -63,6 +63,34 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
+  it("preserves phrase-of-the-day wire names for Telegram broadcasts", async () => {
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    vi.spyOn(app.store, "pendingPhrase").mockResolvedValue({
+      id: 7,
+      phraseText: "Se mi zdi.",
+      translation: "It seems to me.",
+      examples: ["Se mi zdi, da bo deževalo. (It seems to me that it will rain.)"],
+      dateSent: new Date("2026-07-16T07:00:00Z"),
+      usefulCount: 0,
+      notUsefulCount: 0,
+      telegramBroadcasted: false,
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/admin/phrase-of-the-day/pending-broadcast",
+      headers: { authorization: "Bearer token" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      phrase_text: "Se mi zdi.",
+      translation: "It seems to me.",
+      telegram_broadcasted: false,
+    });
+    expect(response.json()).not.toHaveProperty("phraseText");
+    await app.close();
+  });
+
   it("merges committed runtime defaults with database overrides for admin settings", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);

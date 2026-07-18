@@ -290,10 +290,27 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
     const { user_id } = z.object({ user_id: z.coerce.number().int() }).parse(request.params);
     const user = (await app.store.query("SELECT * FROM users WHERE id=$1", [user_id])).rows[0];
     if (!user) return reply.status(404).send({ detail: "User not found" });
+    const [isPremium, billableUsage, subscriptions] = await Promise.all([
+      app.services.subscriptions.isPremium(user_id),
+      app.services.subscriptions.getLifetimeBillableUsage(user_id),
+      app.services.subscriptions.listSubscriptions(user_id),
+    ]);
     return {
       user,
       settings: await app.store.getSettings(user_id),
       history: await app.store.getHistory(user_id),
+      is_premium: isPremium,
+      billable_usage: billableUsage,
+      subscriptions: subscriptions.map((subscription) => ({
+        id: subscription.id,
+        user_id: subscription.user_id,
+        provider: subscription.provider,
+        provider_id: subscription.provider_id,
+        status: subscription.status,
+        expires_at: subscription.expires_at.toISOString(),
+        created_at: subscription.created_at.toISOString(),
+        updated_at: subscription.updated_at.toISOString(),
+      })),
     };
   });
   app.post("/v1/admin/users/:user_id/ban", { preHandler: admin }, async (request, reply) => {
@@ -317,6 +334,36 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
     ]);
     return reply.status(204).send();
   });
+
+  app.post(
+    "/v1/admin/users/:user_id/subscription",
+    { preHandler: admin },
+    async (request, reply) => {
+      const { user_id } = z.object({ user_id: z.coerce.number().int() }).parse(request.params);
+      const user = (await app.store.query("SELECT id FROM users WHERE id=$1", [user_id])).rows[0];
+      if (!user) return reply.status(404).send({ detail: "User not found" });
+      const body = z
+        .object({
+          duration_days: z.number().int().min(1).max(3650).default(365),
+        })
+        .parse(request.body ?? {});
+      const expiresAt = new Date(Date.now() + body.duration_days * 86_400_000);
+      await app.services.subscriptions.grantManualSubscription(user_id, expiresAt);
+      return reply.status(204).send();
+    },
+  );
+
+  app.post(
+    "/v1/admin/users/:user_id/subscription/revoke",
+    { preHandler: admin },
+    async (request, reply) => {
+      const { user_id } = z.object({ user_id: z.coerce.number().int() }).parse(request.params);
+      const user = (await app.store.query("SELECT id FROM users WHERE id=$1", [user_id])).rows[0];
+      if (!user) return reply.status(404).send({ detail: "User not found" });
+      await app.services.subscriptions.revokeManualSubscription(user_id);
+      return reply.status(204).send();
+    },
+  );
 
   app.get("/v1/admin/integration-errors", { preHandler: admin }, async (request) => {
     const { page, limit, days, step } = pageQuery

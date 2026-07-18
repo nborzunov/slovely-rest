@@ -1,3 +1,8 @@
+# PostgreSQL only for host-side REST development (`npm run dev`).
+# Uses the same Compose project and volume as ../chatty-stack/docker-compose.yml.
+# For the full stack, run from chatty-stack instead of starting REST here.
+name: chatty
+
 services:
   db:
     image: postgres:16-alpine
@@ -14,23 +19,8 @@ services:
       interval: 2s
       timeout: 5s
       retries: 10
-
-  rest:
-    build: .
-    env_file:
-      - .env.defaults
-      - .env
-    environment:
-      DATABASE_URL: postgresql://chatty:chatty@db:5432/chatty
-      PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in chatty-rest/.env (minimum 16 characters)}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in chatty-rest/.env}
-    ports:
-      - "8080:8080"
-    depends_on:
-      db:
-        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   pgdata:
+    name: chatty_pgdata
