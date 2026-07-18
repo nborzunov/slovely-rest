@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
+import { reconcileCorrection } from "./correction-reconcile.js";
 import { OpenRouterGateway } from "./openrouter.js";
 import { synthesizeSlovenian } from "./speech.js";
 import type { Store } from "./store.js";
@@ -155,10 +156,10 @@ function normalizeCorrection(
   value: z.infer<typeof correctionSchema> | null,
 ): z.infer<typeof correctionSchema> | null {
   if (!value) return null;
-  return {
+  return reconcileCorrection({
     ...value,
     fluency_tip: value.fluency_tip ?? null,
-  };
+  });
 }
 
 export class MessageService {

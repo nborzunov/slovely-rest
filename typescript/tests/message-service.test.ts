@@ -87,7 +87,7 @@ describe("MessageService", () => {
   it("accepts and persists a fluency tip with the correction payload", async () => {
     const correctionPayload = {
       original: "Naredim kavo.",
-      corrected: "Naredim kavo.",
+      corrected: "Skuham kavo.",
       mistakes: [],
       fluency_tip: {
         span: "Naredim kavo",
