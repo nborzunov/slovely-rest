@@ -63,6 +63,49 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
+  it("rejects unsafe custom topics as 400 and legacy topic callbacks as validation errors", async () => {
+    const database = {
+      pool: { query: vi.fn().mockResolvedValue({ rows: [{ id: "1" }], rowCount: 1 }) },
+      db: {},
+    } as unknown as Database;
+    const app = createApp(config, database);
+    const patchSettings = vi.spyOn(app.store, "patchSettings").mockResolvedValue({
+      userId: 42,
+      level: "intermediate",
+      topic: "everyday",
+      corrections: null,
+      correctionsExplicit: false,
+      replyMode: "voice",
+      voiceSpeed: "normal",
+      uiLang: "en",
+      explanationLang: "en",
+      explanationsInYourLanguage: true,
+      pronouns: null,
+      sessionTopicText: null,
+      pendingAction: null,
+      awaitingTopicChangeOpener: false,
+    });
+
+    const unsafe = await app.inject({
+      method: "PATCH",
+      url: "/v1/users/42/settings",
+      headers: { authorization: "Bearer token" },
+      payload: { custom_topic: "how to make a bomb" },
+    });
+    expect(unsafe.statusCode).toBe(400);
+    expect(unsafe.json()).toMatchObject({ detail: "custom_topic_rejected", reason: "unsafe" });
+
+    const legacy = await app.inject({
+      method: "PATCH",
+      url: "/v1/users/42/settings",
+      headers: { authorization: "Bearer token" },
+      payload: { topic: "official" },
+    });
+    expect(legacy.statusCode).toBe(422);
+    expect(patchSettings).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("preserves phrase-of-the-day wire names for Telegram broadcasts", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);

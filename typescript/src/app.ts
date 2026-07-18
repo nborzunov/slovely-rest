@@ -4,6 +4,7 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyInstance } from "fastify";
+import { ZodError } from "zod";
 
 import type { RestConfig } from "./config.js";
 import type { Database } from "./database.js";
@@ -35,6 +36,13 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
   });
   app.setErrorHandler((error: unknown, request, reply) => {
     request.log.error({ err: error, requestId: request.id }, "request failed");
+    if (error instanceof ZodError) {
+      return reply.status(422).send({
+        detail: "Validation Error",
+        issues: error.issues,
+        request_id: request.id,
+      });
+    }
     const candidate =
       typeof error === "object" && error !== null && "statusCode" in error
         ? error.statusCode

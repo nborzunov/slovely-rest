@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { userAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { recordPracticeFeedbackAnalytics } from "./practice-feedback-analytics.js";
 import { PaywallError } from "./subscription-service.js";
 
 const practiceBody = z.object({
@@ -43,52 +44,14 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
       userId,
       body.input_source === "voice" ? "voice_message" : "message",
     );
-    if (
-      previous?.correction &&
-      typeof previous.correction === "object" &&
-      (((previous.correction as { mistakes?: unknown[] }).mistakes?.length ?? 0) > 0 ||
-        Boolean((previous.correction as { fluency_tip?: unknown }).fluency_tip))
-    ) {
-      await app.services.analytics.record(
-        "conversation.continued_after_feedback",
-        "chatty-web",
-        userId,
-        {},
-      );
-      const previousCorrection = previous.correction as {
-        corrected?: string;
-        fluency_tip?: { suggestion?: string };
-      };
-      const learner = body.text.trim().toLowerCase();
-      const targets = [previousCorrection.corrected, previousCorrection.fluency_tip?.suggestion]
-        .filter((value): value is string => Boolean(value))
-        .map((value) => value.trim().toLowerCase());
-      if (
-        targets.some(
-          (target) => learner === target || learner.includes(target) || target.includes(learner),
-        )
-      ) {
-        await app.services.analytics.record("feedback.repeat_detected", "chatty-web", userId, {});
-      }
-    }
-    if (result.correction) {
-      const hasMistakes = result.correction.mistakes.length > 0;
-      const hasFluencyTip = Boolean(result.correction.fluency_tip);
-      if (hasMistakes) {
-        await app.services.analytics.record("correction.shown", "chatty-web", userId, {
-          mistake_count: result.correction.mistakes.length,
-        });
-      }
-      if (hasFluencyTip) {
-        await app.services.analytics.record("fluency_tip.shown", "chatty-web", userId, {});
-      }
-      if (hasMistakes || hasFluencyTip) {
-        await app.services.analytics.record("repeat_nudge.shown", "chatty-web", userId, {
-          has_mistakes: hasMistakes,
-          has_fluency_tip: hasFluencyTip,
-        });
-      }
-    }
+    await recordPracticeFeedbackAnalytics(
+      app,
+      "chatty-web",
+      userId,
+      body.text,
+      previous,
+      result.correction,
+    );
     return result;
   });
 

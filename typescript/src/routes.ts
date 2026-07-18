@@ -3,8 +3,9 @@ import { z } from "zod";
 
 import { serviceAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { recordPracticeFeedbackAnalytics } from "./practice-feedback-analytics.js";
 import { PaywallError } from "./subscription-service.js";
-import { validateCustomTopic } from "./topics.js";
+import { PRACTICE_TOPICS, validateCustomTopic } from "./topics.js";
 
 const idParams = z.object({ user_id: z.coerce.number().int().positive() });
 const telegramIdentity = z.object({
@@ -14,20 +15,7 @@ const telegramIdentity = z.object({
 });
 const settingsPatch = z.object({
   level: z.enum(["beginner", "intermediate", "advanced", "native"]).optional(),
-  topic: z
-    .enum([
-      "everyday",
-      "shopping",
-      "housing",
-      "work",
-      "official",
-      "health",
-      "food",
-      "social",
-      "studies",
-      "hobbies",
-    ])
-    .optional(),
+  topic: z.enum(PRACTICE_TOPICS).optional(),
   corrections: z.enum(["comprehensive", "critical"]).nullable().optional(),
   corrections_explicit: z.boolean().optional(),
   reply_mode: z.enum(["voice", "text"]).optional(),
@@ -61,73 +49,6 @@ function externalSettings(value: Awaited<ReturnType<FastifyInstance["store"]["ge
     pending_action: value.pendingAction,
     awaiting_topic_change_opener: value.awaitingTopicChangeOpener,
   };
-}
-
-function correctionHasFeedback(correction: unknown): boolean {
-  if (!correction || typeof correction !== "object") return false;
-  const value = correction as { mistakes?: unknown[]; fluency_tip?: unknown };
-  return (Array.isArray(value.mistakes) && value.mistakes.length > 0) || Boolean(value.fluency_tip);
-}
-
-function normalizeComparable(text: string): string {
-  return text.trim().toLowerCase().replace(/\s+/g, " ");
-}
-
-async function recordPracticeFeedbackAnalytics(
-  app: FastifyInstance,
-  userId: number,
-  learnerText: string,
-  previous: Awaited<ReturnType<FastifyInstance["store"]["getLatestChatTurn"]>>,
-  correction: {
-    mistakes?: unknown[];
-    fluency_tip?: unknown;
-    corrected?: string;
-  } | null,
-): Promise<void> {
-  if (previous && correctionHasFeedback(previous.correction)) {
-    await app.services.analytics.record(
-      "conversation.continued_after_feedback",
-      "chatty-rest",
-      userId,
-      {},
-    );
-    const previousCorrection =
-      previous.correction && typeof previous.correction === "object"
-        ? (previous.correction as { corrected?: string; fluency_tip?: { suggestion?: string } })
-        : null;
-    const targets = [
-      previousCorrection?.corrected,
-      previousCorrection?.fluency_tip?.suggestion,
-    ].filter((value): value is string => Boolean(value));
-    const learner = normalizeComparable(learnerText);
-    if (
-      targets.some(
-        (target) =>
-          learner === normalizeComparable(target) ||
-          learner.includes(normalizeComparable(target)) ||
-          normalizeComparable(target).includes(learner),
-      )
-    ) {
-      await app.services.analytics.record("feedback.repeat_detected", "chatty-rest", userId, {});
-    }
-  }
-  if (!correction) return;
-  const hasMistakes = Array.isArray(correction.mistakes) && correction.mistakes.length > 0;
-  const hasFluencyTip = Boolean(correction.fluency_tip);
-  if (hasMistakes) {
-    await app.services.analytics.record("correction.shown", "chatty-rest", userId, {
-      mistake_count: correction.mistakes?.length ?? 0,
-    });
-  }
-  if (hasFluencyTip) {
-    await app.services.analytics.record("fluency_tip.shown", "chatty-rest", userId, {});
-  }
-  if (hasMistakes || hasFluencyTip) {
-    await app.services.analytics.record("repeat_nudge.shown", "chatty-rest", userId, {
-      has_mistakes: hasMistakes,
-      has_fluency_tip: hasFluencyTip,
-    });
-  }
 }
 
 export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): void {
@@ -164,10 +85,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
           reason: validated.reason,
         });
         return reply.status(400).send({
-          detail:
-            validated.reason === "unsafe"
-              ? "custom_topic_rejected"
-              : "custom_topic_empty",
+          detail: validated.reason === "unsafe" ? "custom_topic_rejected" : "custom_topic_empty",
           reason: validated.reason,
         });
       }
@@ -199,8 +117,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
             reason: validated.reason,
           });
           return reply.status(400).send({
-            detail:
-              validated.reason === "unsafe" ? "custom_topic_rejected" : "custom_topic_empty",
+            detail: validated.reason === "unsafe" ? "custom_topic_rejected" : "custom_topic_empty",
             reason: validated.reason,
           });
         }
@@ -230,9 +147,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
         ...(body.awaiting_topic_change_opener === undefined
           ? {}
           : { awaitingTopicChangeOpener: body.awaiting_topic_change_opener }),
-        ...(body.clear_awaiting_topic_change_opener
-          ? { awaitingTopicChangeOpener: false }
-          : {}),
+        ...(body.clear_awaiting_topic_change_opener ? { awaitingTopicChangeOpener: false } : {}),
       }),
     );
   });
@@ -405,7 +320,14 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       user_id,
       body.input_source === "voice" ? "voice_message" : "message",
     );
-    await recordPracticeFeedbackAnalytics(app, user_id, body.text, previous, result.correction);
+    await recordPracticeFeedbackAnalytics(
+      app,
+      "chatty-rest",
+      user_id,
+      body.text,
+      previous,
+      result.correction,
+    );
     return result;
   });
 
