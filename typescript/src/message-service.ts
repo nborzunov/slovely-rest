@@ -7,6 +7,17 @@ import type { RestConfig } from "./config.js";
 import { OpenRouterGateway } from "./openrouter.js";
 import { synthesizeSlovenian } from "./speech.js";
 import type { Store } from "./store.js";
+import { displayTopic, topicDescription } from "./topics.js";
+
+const fluencyTipSchema = z
+  .object({
+    span: z.string(),
+    suggestion: z.string(),
+    explanation: z.string(),
+    pattern: z.string().nullable().optional(),
+  })
+  .nullable()
+  .optional();
 
 const correctionSchema = z.object({
   original: z.string(),
@@ -20,6 +31,7 @@ const correctionSchema = z.object({
       severity: z.enum(["critical", "minor"]),
     }),
   ),
+  fluency_tip: fluencyTipSchema,
 });
 
 export type PracticeResponse = {
@@ -55,6 +67,11 @@ function errorMessage(error: unknown): string {
   }
 }
 
+function pronounsInstruction(pronouns: string | null): string {
+  const value = pronouns ?? "they";
+  return `The learner uses ${value} pronouns; apply the corresponding Slovenian gender and agreement when context refers to the learner.`;
+}
+
 function correctionPrompt(
   template: string,
   input: {
@@ -79,13 +96,11 @@ function correctionPrompt(
       : "- This is conversational chat. Do not flag optional terminal punctuation or capitalization.";
   const sttRules =
     input.inputSource === "voice"
-      ? "- Do not flag a plausibly misheard word unless it clearly changes meaning in context."
+      ? "- Do not flag a plausibly misheard word unless it clearly changes meaning in context.\n- Never make pronunciation, intonation, acoustic fluency, speaking-speed, pause, or STT-confidence claims."
       : "";
   const explanationLanguage = input.settings.explanationsInYourLanguage
     ? input.settings.explanationLang
     : "sl";
-  const pronouns = input.settings.pronouns ?? "they";
-  const pronounsInstruction = `The learner uses ${pronouns} pronouns; apply the corresponding Slovenian gender and agreement when context refers to the learner.`;
   return template
     .replaceAll("{user_message}", input.text)
     .replaceAll("{level}", input.settings.level)
@@ -93,9 +108,57 @@ function correctionPrompt(
     .replaceAll("{explanation_lang}", explanationLanguage)
     .replaceAll("{punctuation_rules}", punctuationRules)
     .replaceAll("{stt_guard_rules}", sttRules)
-    .replaceAll("{pronouns_instruction}", pronounsInstruction)
+    .replaceAll("{pronouns_instruction}", pronounsInstruction(input.settings.pronouns))
     .replaceAll("{previous_assistant_message}", previousAssistant ?? "(none)")
     .replaceAll("{conversation_history}", conversationHistory);
+}
+
+function conversationPrompt(
+  template: string,
+  input: {
+    settings: Awaited<ReturnType<Store["getSettings"]>>;
+    history: Array<{ role: string; content: string }>;
+    userMessage: string;
+  },
+): string {
+  const topic = displayTopic(input.settings.topic, input.settings.sessionTopicText);
+  const history = input.history.length
+    ? input.history
+        .map((item) => `${item.role === "assistant" ? "ASSISTANT" : "LEARNER"}: ${item.content}`)
+        .join("\n")
+    : "(no previous conversation)";
+  return template
+    .replaceAll("{level}", input.settings.level)
+    .replaceAll("{topic}", topic)
+    .replaceAll(
+      "{topic_description}",
+      topicDescription(input.settings.topic, input.settings.sessionTopicText),
+    )
+    .replaceAll("{pronouns_instruction}", pronounsInstruction(input.settings.pronouns))
+    .replaceAll("{history}", history)
+    .replaceAll("{user_message}", input.userMessage);
+}
+
+function openerPrompt(
+  template: string,
+  settings: Awaited<ReturnType<Store["getSettings"]>>,
+): string {
+  const topic = displayTopic(settings.topic, settings.sessionTopicText);
+  return template
+    .replaceAll("{level}", settings.level)
+    .replaceAll("{topic}", topic)
+    .replaceAll("{topic_description}", topicDescription(settings.topic, settings.sessionTopicText))
+    .replaceAll("{pronouns_instruction}", pronounsInstruction(settings.pronouns));
+}
+
+function normalizeCorrection(
+  value: z.infer<typeof correctionSchema> | null,
+): z.infer<typeof correctionSchema> | null {
+  if (!value) return null;
+  return {
+    ...value,
+    fluency_tip: value.fluency_tip ?? null,
+  };
 }
 
 export class MessageService {
@@ -138,7 +201,14 @@ export class MessageService {
     inputSource: "text" | "voice" = "text",
   ): Promise<PracticeResponse> {
     const started = performance.now();
-    const settings = await this.store.getSettings(userId);
+    let settings = await this.store.getSettings(userId);
+    if (settings.awaitingTopicChangeOpener) {
+      settings = await this.store.patchSettings(userId, {
+        awaitingTopicChangeOpener: false,
+        topic: settings.sessionTopicText ? settings.topic : "everyday",
+        ...(settings.sessionTopicText ? {} : { sessionTopicText: null }),
+      });
+    }
     const history = await this.store.getHistory(userId);
     const prompt = correctionPrompt(this.prompts.correction, {
       text,
@@ -146,6 +216,11 @@ export class MessageService {
       inputSource,
       settings,
       history,
+    });
+    const conversationSystem = conversationPrompt(this.prompts.conversation, {
+      settings,
+      history,
+      userMessage: text,
     });
     const [correctionResult, conversation] = await Promise.all([
       this.llm
@@ -167,7 +242,7 @@ export class MessageService {
         messages: [
           {
             role: "system",
-            content: `${this.prompts.conversation}\nLevel: ${settings.level}\nTopic: ${settings.sessionTopicText ?? settings.topic}\nPronouns: ${settings.pronouns ?? "unknown"}`,
+            content: conversationSystem,
           },
           ...history.map((item) => ({
             role: item.role as "user" | "assistant",
@@ -177,7 +252,7 @@ export class MessageService {
         ],
       }),
     ]);
-    const correction = correctionResult.value;
+    const correction = normalizeCorrection(correctionResult.value?.value ?? null);
     if (correctionResult.error) {
       console.error("Correction check failed", {
         userId,
@@ -185,7 +260,7 @@ export class MessageService {
       });
     }
     await Promise.all([
-      ...(correction ? [this.telemetry("correction", correction)] : []),
+      ...(correctionResult.value ? [this.telemetry("correction", correctionResult.value)] : []),
       this.telemetry("conversation", conversation),
     ]);
     await this.store.appendHistory(userId, "user", text);
@@ -206,12 +281,12 @@ export class MessageService {
       inputSource,
       userContent: text,
       aiReplyText: conversation.value,
-      correction: correction?.value ?? null,
+      correction,
       hasAudio: audio !== undefined,
       createdAt: new Date(),
     });
     return {
-      correction: correction?.value ?? null,
+      correction,
       reply: conversation.value,
       ...(audio ? { reply_audio_base64: Buffer.from(audio).toString("base64") } : {}),
       tts_failed: ttsFailed,
@@ -233,12 +308,15 @@ export class MessageService {
 
   async opener(userId: number): Promise<PracticeResponse> {
     const settings = await this.store.getSettings(userId);
+    if (settings.awaitingTopicChangeOpener) {
+      await this.store.patchSettings(userId, { awaitingTopicChangeOpener: false });
+    }
     const result = await this.llm.generate<string>({
       purpose: "conversation",
       messages: [
         {
           role: "system",
-          content: `${this.prompts.opener}\nLevel: ${settings.level}\nTopic: ${settings.sessionTopicText ?? settings.topic}`,
+          content: openerPrompt(this.prompts.opener, settings),
         },
       ],
     });

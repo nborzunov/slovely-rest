@@ -99,7 +99,12 @@ export class Store {
       await tx.delete(conversationHistory).where(eq(conversationHistory.userId, userId));
       const rows = await tx
         .update(userSettings)
-        .set({ sessionTopicText: null, pendingAction: null })
+        .set({
+          topic: "everyday",
+          sessionTopicText: null,
+          pendingAction: null,
+          awaitingTopicChangeOpener: true,
+        })
         .where(eq(userSettings.userId, userId))
         .returning();
       return rows[0] ?? this.getSettings(userId);
@@ -136,6 +141,16 @@ export class Store {
     const rows = await this.db.insert(chatTurns).values(input).returning({ id: chatTurns.id });
     if (!rows[0]) throw new Error("Failed to record chat turn");
     return rows[0].id;
+  }
+
+  async getLatestChatTurn(userId: number) {
+    const rows = await this.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.userId, userId))
+      .orderBy(desc(chatTurns.id))
+      .limit(1);
+    return rows[0] ?? null;
   }
 
   async putVoiceTranscription(

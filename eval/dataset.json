@@ -817,6 +817,46 @@
     "corrected": "Ali se ti zdi ta tema zanimiva?",
     "mistakes": [],
     "source": "student",
-    "level": "advanced"
+    "level": "advanced",
+    "expect_fluency_tip": false,
+    "fluency_tip": null
+  },
+  {
+    "id": "fluency-001",
+    "input": "Naredim kavo.",
+    "corrected": "Naredim kavo.",
+    "mistakes": [],
+    "source": "synthetic",
+    "level": "beginner",
+    "expect_fluency_tip": true,
+    "fluency_tip": {
+      "span": "Naredim kavo",
+      "suggestion": "Skuham kavo",
+      "explanation": "For coffee, Slovenian usually uses 'skuhati kavo'.",
+      "pattern": "skuhati kavo"
+    },
+    "notes": "Understandable but unnatural collocation; fluency tip required"
+  },
+  {
+    "id": "fluency-002",
+    "input": "Danes je lep dan.",
+    "corrected": "Danes je lep dan.",
+    "mistakes": [],
+    "source": "synthetic",
+    "level": "beginner",
+    "expect_fluency_tip": false,
+    "fluency_tip": null,
+    "notes": "Already natural everyday Slovenian; no fluency tip"
+  },
+  {
+    "id": "fluency-003",
+    "input": "Da.",
+    "corrected": "Da.",
+    "mistakes": [],
+    "source": "synthetic",
+    "level": "beginner",
+    "expect_fluency_tip": false,
+    "fluency_tip": null,
+    "notes": "Very short context-dependent reply; skip fluency tip"
   }
 ]

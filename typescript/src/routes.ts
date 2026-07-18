@@ -4,6 +4,7 @@ import { z } from "zod";
 import { serviceAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
 import { PaywallError } from "./subscription-service.js";
+import { validateCustomTopic } from "./topics.js";
 
 const idParams = z.object({ user_id: z.coerce.number().int().positive() });
 const telegramIdentity = z.object({
@@ -38,6 +39,9 @@ const settingsPatch = z.object({
   session_topic_text: z.string().max(200).nullable().optional(),
   pending_action: z.string().nullable().optional(),
   awaiting_topic_change_opener: z.boolean().optional(),
+  custom_topic: z.string().max(200).nullable().optional(),
+  begin_custom_topic: z.boolean().optional(),
+  clear_awaiting_topic_change_opener: z.boolean().optional(),
 });
 
 function externalSettings(value: Awaited<ReturnType<FastifyInstance["store"]["getSettings"]>>) {
@@ -59,6 +63,73 @@ function externalSettings(value: Awaited<ReturnType<FastifyInstance["store"]["ge
   };
 }
 
+function correctionHasFeedback(correction: unknown): boolean {
+  if (!correction || typeof correction !== "object") return false;
+  const value = correction as { mistakes?: unknown[]; fluency_tip?: unknown };
+  return (Array.isArray(value.mistakes) && value.mistakes.length > 0) || Boolean(value.fluency_tip);
+}
+
+function normalizeComparable(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+async function recordPracticeFeedbackAnalytics(
+  app: FastifyInstance,
+  userId: number,
+  learnerText: string,
+  previous: Awaited<ReturnType<FastifyInstance["store"]["getLatestChatTurn"]>>,
+  correction: {
+    mistakes?: unknown[];
+    fluency_tip?: unknown;
+    corrected?: string;
+  } | null,
+): Promise<void> {
+  if (previous && correctionHasFeedback(previous.correction)) {
+    await app.services.analytics.record(
+      "conversation.continued_after_feedback",
+      "chatty-rest",
+      userId,
+      {},
+    );
+    const previousCorrection =
+      previous.correction && typeof previous.correction === "object"
+        ? (previous.correction as { corrected?: string; fluency_tip?: { suggestion?: string } })
+        : null;
+    const targets = [
+      previousCorrection?.corrected,
+      previousCorrection?.fluency_tip?.suggestion,
+    ].filter((value): value is string => Boolean(value));
+    const learner = normalizeComparable(learnerText);
+    if (
+      targets.some(
+        (target) =>
+          learner === normalizeComparable(target) ||
+          learner.includes(normalizeComparable(target)) ||
+          normalizeComparable(target).includes(learner),
+      )
+    ) {
+      await app.services.analytics.record("feedback.repeat_detected", "chatty-rest", userId, {});
+    }
+  }
+  if (!correction) return;
+  const hasMistakes = Array.isArray(correction.mistakes) && correction.mistakes.length > 0;
+  const hasFluencyTip = Boolean(correction.fluency_tip);
+  if (hasMistakes) {
+    await app.services.analytics.record("correction.shown", "chatty-rest", userId, {
+      mistake_count: correction.mistakes?.length ?? 0,
+    });
+  }
+  if (hasFluencyTip) {
+    await app.services.analytics.record("fluency_tip.shown", "chatty-rest", userId, {});
+  }
+  if (hasMistakes || hasFluencyTip) {
+    await app.services.analytics.record("repeat_nudge.shown", "chatty-rest", userId, {
+      has_mistakes: hasMistakes,
+      has_fluency_tip: hasFluencyTip,
+    });
+  }
+}
+
 export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): void {
   const serviceAuth = serviceAuthenticator(config);
 
@@ -76,13 +147,72 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     return externalSettings(await app.store.getSettings(user_id));
   });
 
-  app.patch("/v1/users/:user_id/settings", { preHandler: serviceAuth }, async (request) => {
+  app.patch("/v1/users/:user_id/settings", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = idParams.parse(request.params);
     const body = settingsPatch.parse(request.body);
+    if (body.begin_custom_topic) {
+      return externalSettings(
+        await app.store.patchSettings(user_id, {
+          pendingAction: "awaiting_custom_topic",
+        }),
+      );
+    }
+    if (body.custom_topic !== undefined && body.custom_topic !== null) {
+      const validated = validateCustomTopic(body.custom_topic);
+      if (!validated.ok) {
+        await app.services.analytics.record("custom_topic.rejected", "chatty-rest", user_id, {
+          reason: validated.reason,
+        });
+        return reply.status(400).send({
+          detail:
+            validated.reason === "unsafe"
+              ? "custom_topic_rejected"
+              : "custom_topic_empty",
+          reason: validated.reason,
+        });
+      }
+      await app.services.analytics.record("custom_topic.submitted", "chatty-rest", user_id, {
+        topic: validated.topic,
+      });
+      return externalSettings(
+        await app.store.patchSettings(user_id, {
+          sessionTopicText: validated.topic,
+          pendingAction: null,
+          awaitingTopicChangeOpener: false,
+        }),
+      );
+    }
+    if (body.topic !== undefined) {
+      await app.services.analytics.record("topic.selected", "chatty-rest", user_id, {
+        topic: body.topic,
+        kind: "predefined",
+      });
+    }
+    let sessionTopicPatch: { sessionTopicText: string | null; pendingAction?: null } | undefined;
+    if (body.session_topic_text !== undefined) {
+      if (body.session_topic_text === null) {
+        sessionTopicPatch = { sessionTopicText: null };
+      } else {
+        const validated = validateCustomTopic(body.session_topic_text);
+        if (!validated.ok) {
+          await app.services.analytics.record("custom_topic.rejected", "chatty-rest", user_id, {
+            reason: validated.reason,
+          });
+          return reply.status(400).send({
+            detail:
+              validated.reason === "unsafe" ? "custom_topic_rejected" : "custom_topic_empty",
+            reason: validated.reason,
+          });
+        }
+        sessionTopicPatch = { sessionTopicText: validated.topic, pendingAction: null };
+      }
+    }
     return externalSettings(
       await app.store.patchSettings(user_id, {
         ...(body.level === undefined ? {} : { level: body.level }),
-        ...(body.topic === undefined ? {} : { topic: body.topic }),
+        ...(body.topic === undefined
+          ? {}
+          : { topic: body.topic, sessionTopicText: null, pendingAction: null }),
         ...(body.corrections === undefined ? {} : { corrections: body.corrections }),
         ...(body.corrections_explicit === undefined
           ? {}
@@ -95,13 +225,14 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
           ? {}
           : { explanationsInYourLanguage: body.explanations_in_your_language }),
         ...(body.pronouns === undefined ? {} : { pronouns: body.pronouns }),
-        ...(body.session_topic_text === undefined
-          ? {}
-          : { sessionTopicText: body.session_topic_text }),
+        ...(sessionTopicPatch ?? {}),
         ...(body.pending_action === undefined ? {} : { pendingAction: body.pending_action }),
         ...(body.awaiting_topic_change_opener === undefined
           ? {}
           : { awaitingTopicChangeOpener: body.awaiting_topic_change_opener }),
+        ...(body.clear_awaiting_topic_change_opener
+          ? { awaitingTopicChangeOpener: false }
+          : {}),
       }),
     );
   });
@@ -263,6 +394,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       }
       throw error;
     }
+    const previous = await app.store.getLatestChatTurn(user_id);
     const result = await app.messageService.practice(
       user_id,
       body.text,
@@ -273,6 +405,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       user_id,
       body.input_source === "voice" ? "voice_message" : "message",
     );
+    await recordPracticeFeedbackAnalytics(app, user_id, body.text, previous, result.correction);
     return result;
   });
 
@@ -280,7 +413,13 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     const { user_id } = z
       .object({ user_id: z.coerce.number().int().positive() })
       .parse(request.query);
-    return app.messageService.opener(user_id);
+    const settings = await app.store.getSettings(user_id);
+    const result = await app.messageService.opener(user_id);
+    await app.services.analytics.record("opener.generated", "chatty-rest", user_id, {
+      topic: settings.sessionTopicText ? "custom" : settings.topic,
+      custom: Boolean(settings.sessionTopicText),
+    });
+    return result;
   });
 
   app.post("/v1/stt-reports", { preHandler: serviceAuth }, async (request) => {

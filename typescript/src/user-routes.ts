@@ -32,6 +32,7 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
       }
       throw error;
     }
+    const previous = await app.store.getLatestChatTurn(userId);
     const result = await app.messageService.practice(
       userId,
       body.text,
@@ -42,11 +43,64 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
       userId,
       body.input_source === "voice" ? "voice_message" : "message",
     );
+    if (
+      previous?.correction &&
+      typeof previous.correction === "object" &&
+      (((previous.correction as { mistakes?: unknown[] }).mistakes?.length ?? 0) > 0 ||
+        Boolean((previous.correction as { fluency_tip?: unknown }).fluency_tip))
+    ) {
+      await app.services.analytics.record(
+        "conversation.continued_after_feedback",
+        "chatty-web",
+        userId,
+        {},
+      );
+      const previousCorrection = previous.correction as {
+        corrected?: string;
+        fluency_tip?: { suggestion?: string };
+      };
+      const learner = body.text.trim().toLowerCase();
+      const targets = [previousCorrection.corrected, previousCorrection.fluency_tip?.suggestion]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => value.trim().toLowerCase());
+      if (
+        targets.some(
+          (target) => learner === target || learner.includes(target) || target.includes(learner),
+        )
+      ) {
+        await app.services.analytics.record("feedback.repeat_detected", "chatty-web", userId, {});
+      }
+    }
+    if (result.correction) {
+      const hasMistakes = result.correction.mistakes.length > 0;
+      const hasFluencyTip = Boolean(result.correction.fluency_tip);
+      if (hasMistakes) {
+        await app.services.analytics.record("correction.shown", "chatty-web", userId, {
+          mistake_count: result.correction.mistakes.length,
+        });
+      }
+      if (hasFluencyTip) {
+        await app.services.analytics.record("fluency_tip.shown", "chatty-web", userId, {});
+      }
+      if (hasMistakes || hasFluencyTip) {
+        await app.services.analytics.record("repeat_nudge.shown", "chatty-web", userId, {
+          has_mistakes: hasMistakes,
+          has_fluency_tip: hasFluencyTip,
+        });
+      }
+    }
     return result;
   });
 
   app.post("/v1/me/messages/opener", { preHandler: userAuth }, async (request) => {
-    return app.messageService.opener(requireUserId(request));
+    const userId = requireUserId(request);
+    const settings = await app.store.getSettings(userId);
+    const result = await app.messageService.opener(userId);
+    await app.services.analytics.record("opener.generated", "chatty-web", userId, {
+      topic: settings.sessionTopicText ? "custom" : settings.topic,
+      custom: Boolean(settings.sessionTopicText),
+    });
+    return result;
   });
 
   app.post("/v1/me/voice/transcribe", { preHandler: userAuth }, async (request) => {

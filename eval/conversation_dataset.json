@@ -86,5 +86,32 @@
     "topic": "hobbies",
     "pronouns": "he",
     "history": []
+  },
+  {
+    "id": "conv-011",
+    "user_message": "Rad imam pizza.",
+    "level": "beginner",
+    "topic": "food",
+    "pronouns": "he",
+    "history": [],
+    "notes": "Beginner food reply should get one easy Slovenian follow-up"
+  },
+  {
+    "id": "opener-everyday",
+    "user_message": "",
+    "level": "beginner",
+    "topic": "everyday",
+    "pronouns": "they",
+    "history": [],
+    "notes": "Everyday chat should open with general small talk"
+  },
+  {
+    "id": "opener-food",
+    "user_message": "",
+    "level": "beginner",
+    "topic": "food",
+    "pronouns": "they",
+    "history": [],
+    "notes": "Food topic opener should use simple cafe/food vocabulary"
   }
 ]

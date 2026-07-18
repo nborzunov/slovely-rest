@@ -47,6 +47,26 @@
     "notes": {
       "type": "string",
       "description": "Optional reviewer notes"
+    },
+    "fluency_tip": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["span", "suggestion", "explanation"],
+          "properties": {
+            "span": { "type": "string" },
+            "suggestion": { "type": "string" },
+            "explanation": { "type": "string" },
+            "pattern": { "type": ["string", "null"] }
+          }
+        },
+        { "type": "null" }
+      ],
+      "description": "Optional expected fluency tip for natural phrasing cases"
+    },
+    "expect_fluency_tip": {
+      "type": "boolean",
+      "description": "Whether a fluency tip is required for this item"
     }
   }
 }
