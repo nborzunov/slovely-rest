@@ -5,7 +5,7 @@ import { serviceAuthenticator, userAuthenticator } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 
 const config = loadConfig({
-  DATABASE_URL: "postgresql://localhost/chatty",
+  DATABASE_URL: "postgresql://localhost/slovely",
   REST_API_TOKEN: "internal-token",
   TELEGRAM_REST_API_TOKEN: "telegram-token",
   JWT_SECRET: "0123456789abcdef",

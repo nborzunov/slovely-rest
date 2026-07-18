@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 
 const base = {
-  DATABASE_URL: "postgresql://postgres:postgres@localhost/chatty",
+  DATABASE_URL: "postgresql://postgres:postgres@localhost/slovely",
   REST_API_TOKEN: "rest-token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",

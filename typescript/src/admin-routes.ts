@@ -74,7 +74,7 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
     };
   });
   app.get("/v1/admin/runtime", { preHandler: admin }, () => ({
-    service: "chatty-rest",
+    service: "slovely-rest",
     runtime: "typescript",
     openrouter: { base_url: config.openrouter.baseUrl, models: config.openrouter.models },
     database_pool: { min: config.poolMin, max: config.poolMax },

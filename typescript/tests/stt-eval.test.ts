@@ -28,7 +28,7 @@ describe("STT evaluation", () => {
   });
 
   it("executes samples and persists measured results", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "chatty-stt-eval-"));
+    const directory = await mkdtemp(path.join(os.tmpdir(), "slovely-stt-eval-"));
     directories.push(directory);
     await writeFile(path.join(directory, "pronunciation_sl_danes_je_lepo_vreme.wav"), "audio");
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 1 });
@@ -51,7 +51,7 @@ describe("STT evaluation", () => {
         }),
       );
     const config = loadConfig({
-      DATABASE_URL: "postgresql://localhost/chatty",
+      DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",

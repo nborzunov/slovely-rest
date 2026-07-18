@@ -1,4 +1,4 @@
-# chatty-rest
+# slovely-rest
 
 JSON HTTP API — sole owner of PostgreSQL, runtime config, and the LLM/STT/TTS pipeline.
 
@@ -45,15 +45,15 @@ The admin **Costs** page currently reports internal usage and completed practice
 
 ## Sibling repos
 
-- [chatty-stack](https://github.com/nborzunov/chatty-slovenian) — full-stack Docker Compose (start here for local dev)
-- [chatty-spec](https://github.com/nborzunov/chatty-spec) — OpenSpec + API contract
-- [chatty-telegram](https://github.com/nborzunov/chatty-telegram) — Telegram bot
-- [chatty-admin](https://github.com/nborzunov/chatty-admin) — Admin UI
+- [slovely-stack](https://github.com/nborzunov/slovely-stack) — full-stack Docker Compose (start here for local dev)
+- [slovely-spec](https://github.com/nborzunov/slovely-spec) — OpenSpec + API contract
+- [slovely-telegram](https://github.com/nborzunov/slovely-telegram) — Telegram bot
+- [slovely-admin](https://github.com/nborzunov/slovely-admin) — Admin UI
 
 ## Full stack
 
 ```bash
-cd ../chatty-stack   # clone chatty-slovenian as chatty-stack
+cd ../slovely-stack
 cp .env.example .env
 ./scripts/dev-up.sh
 ./scripts/migrate-db.sh

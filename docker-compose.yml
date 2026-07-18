@@ -1,21 +1,21 @@
 # PostgreSQL only for host-side REST development (`npm run dev`).
-# Uses the same Compose project and volume as ../chatty-stack/docker-compose.yml.
-# For the full stack, run from chatty-stack instead of starting REST here.
-name: chatty
+# Uses the same Compose project and volume as ../slovely-stack/docker-compose.yml.
+# For the full stack, run from slovely-stack instead of starting REST here.
+name: slovely
 
 services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: chatty
-      POSTGRES_PASSWORD: chatty
-      POSTGRES_DB: chatty
+      POSTGRES_USER: slovely
+      POSTGRES_PASSWORD: slovely
+      POSTGRES_DB: slovely
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chatty -d chatty"]
+      test: ["CMD-SHELL", "pg_isready -U slovely -d slovely"]
       interval: 2s
       timeout: 5s
       retries: 10
@@ -23,4 +23,4 @@ services:
 
 volumes:
   pgdata:
-    name: chatty_pgdata
+    name: slovely_pgdata

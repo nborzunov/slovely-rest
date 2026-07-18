@@ -55,7 +55,7 @@ describe("SubscriptionService", () => {
       priceId: "",
       successUrl: "",
       cancelUrl: "",
-      checkoutFallbackUrl: "https://chatty.example/subscribe",
+      checkoutFallbackUrl: "https://slovely.example/subscribe",
     });
     await expect(service.assertCanPractice(42)).rejects.toBeInstanceOf(PaywallError);
   });

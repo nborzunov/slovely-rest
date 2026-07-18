@@ -1,4 +1,4 @@
-"""Initial schema for Chatty REST.
+"""Initial schema for Slovely REST.
 
 Revision ID: 001_initial
 Revises:

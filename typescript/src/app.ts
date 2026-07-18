@@ -55,7 +55,7 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
     });
   });
 
-  app.get("/health", () => ({ status: "ok", service: "chatty-rest" }));
+  app.get("/health", () => ({ status: "ok", service: "slovely-rest" }));
   app.get("/ready", async (_request, reply) => {
     try {
       await database.pool.query("SELECT 1");

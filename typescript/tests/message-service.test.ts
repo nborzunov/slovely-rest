@@ -45,7 +45,7 @@ describe("MessageService", () => {
     } as unknown as Store;
     const service = await MessageService.create(
       loadConfig({
-        DATABASE_URL: "postgresql://localhost/chatty",
+        DATABASE_URL: "postgresql://localhost/slovely",
         REST_API_TOKEN: "token",
         JWT_SECRET: "0123456789abcdef",
         OPENROUTER_API_KEY: "openrouter-token",
@@ -120,7 +120,7 @@ describe("MessageService", () => {
     } as unknown as Store;
     const service = await MessageService.create(
       loadConfig({
-        DATABASE_URL: "postgresql://localhost/chatty",
+        DATABASE_URL: "postgresql://localhost/slovely",
         REST_API_TOKEN: "token",
         JWT_SECRET: "0123456789abcdef",
         OPENROUTER_API_KEY: "openrouter-token",
@@ -177,7 +177,7 @@ describe("MessageService", () => {
     } as unknown as Store;
     const service = await MessageService.create(
       loadConfig({
-        DATABASE_URL: "postgresql://localhost/chatty",
+        DATABASE_URL: "postgresql://localhost/slovely",
         REST_API_TOKEN: "token",
         JWT_SECRET: "0123456789abcdef",
         OPENROUTER_API_KEY: "openrouter-token",
@@ -234,7 +234,7 @@ describe("MessageService", () => {
     } as unknown as Store;
     const service = await MessageService.create(
       loadConfig({
-        DATABASE_URL: "postgresql://localhost/chatty",
+        DATABASE_URL: "postgresql://localhost/slovely",
         REST_API_TOKEN: "token",
         JWT_SECRET: "0123456789abcdef",
         OPENROUTER_API_KEY: "openrouter-token",
@@ -270,7 +270,7 @@ describe("MessageService", () => {
     } as unknown as Store;
     const service = await MessageService.create(
       loadConfig({
-        DATABASE_URL: "postgresql://localhost/chatty",
+        DATABASE_URL: "postgresql://localhost/slovely",
         REST_API_TOKEN: "token",
         JWT_SECRET: "0123456789abcdef",
         OPENROUTER_API_KEY: "openrouter-token",

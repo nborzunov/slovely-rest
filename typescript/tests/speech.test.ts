@@ -30,7 +30,7 @@ describe("direct audio providers", () => {
   it("preserves the audio format in direct STT multipart uploads", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ text: "Danes" }));
     const config = loadConfig({
-      DATABASE_URL: "postgresql://localhost/chatty",
+      DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
@@ -134,7 +134,7 @@ describe("direct audio providers", () => {
       }),
     );
     const config = loadConfig({
-      DATABASE_URL: "postgresql://localhost/chatty",
+      DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
@@ -160,7 +160,7 @@ describe("direct audio providers", () => {
 
   it("sends Slovenian TTS directly to the audio provider", async () => {
     const config = loadConfig({
-      DATABASE_URL: "postgresql://localhost/chatty",
+      DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",

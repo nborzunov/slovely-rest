@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.js";
 import type { Database } from "../src/database.js";
 
 const config = loadConfig({
-  DATABASE_URL: "postgresql://localhost/chatty",
+  DATABASE_URL: "postgresql://localhost/slovely",
   REST_API_TOKEN: "token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",

@@ -49,7 +49,7 @@ type StripeWebhookEvent = {
 };
 
 const PAYWALL_MESSAGE =
-  "You've used all 10 free practice messages. Subscribe to continue practicing Slovenian with Chatty.";
+  "You've used all 10 free practice messages. Subscribe to continue practicing Slovenian with Slovely.";
 
 export class SubscriptionService {
   constructor(

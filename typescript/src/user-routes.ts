@@ -46,7 +46,7 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     );
     await recordPracticeFeedbackAnalytics(
       app,
-      "chatty-web",
+      "slovely-web",
       userId,
       body.text,
       previous,
@@ -59,7 +59,7 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     const userId = requireUserId(request);
     const settings = await app.store.getSettings(userId);
     const result = await app.messageService.opener(userId);
-    await app.services.analytics.record("opener.generated", "chatty-web", userId, {
+    await app.services.analytics.record("opener.generated", "slovely-web", userId, {
       topic: settings.sessionTopicText ? "custom" : settings.topic,
       custom: Boolean(settings.sessionTopicText),
     });

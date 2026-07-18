@@ -81,7 +81,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     if (body.custom_topic !== undefined && body.custom_topic !== null) {
       const validated = validateCustomTopic(body.custom_topic);
       if (!validated.ok) {
-        await app.services.analytics.record("custom_topic.rejected", "chatty-rest", user_id, {
+        await app.services.analytics.record("custom_topic.rejected", "slovely-rest", user_id, {
           reason: validated.reason,
         });
         return reply.status(400).send({
@@ -89,7 +89,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
           reason: validated.reason,
         });
       }
-      await app.services.analytics.record("custom_topic.submitted", "chatty-rest", user_id, {
+      await app.services.analytics.record("custom_topic.submitted", "slovely-rest", user_id, {
         topic: validated.topic,
       });
       return externalSettings(
@@ -101,7 +101,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       );
     }
     if (body.topic !== undefined) {
-      await app.services.analytics.record("topic.selected", "chatty-rest", user_id, {
+      await app.services.analytics.record("topic.selected", "slovely-rest", user_id, {
         topic: body.topic,
         kind: "predefined",
       });
@@ -113,7 +113,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       } else {
         const validated = validateCustomTopic(body.session_topic_text);
         if (!validated.ok) {
-          await app.services.analytics.record("custom_topic.rejected", "chatty-rest", user_id, {
+          await app.services.analytics.record("custom_topic.rejected", "slovely-rest", user_id, {
             reason: validated.reason,
           });
           return reply.status(400).send({
@@ -322,7 +322,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     );
     await recordPracticeFeedbackAnalytics(
       app,
-      "chatty-rest",
+      "slovely-rest",
       user_id,
       body.text,
       previous,
@@ -337,7 +337,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       .parse(request.query);
     const settings = await app.store.getSettings(user_id);
     const result = await app.messageService.opener(user_id);
-    await app.services.analytics.record("opener.generated", "chatty-rest", user_id, {
+    await app.services.analytics.record("opener.generated", "slovely-rest", user_id, {
       topic: settings.sessionTopicText ? "custom" : settings.topic,
       custom: Boolean(settings.sessionTopicText),
     });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const schema = z.object({
-  CHATTY_REST_URL: z.string().min(1),
+  SLOVELY_REST_URL: z.string().min(1),
   ADMIN_REST_API_TOKEN: z.string().min(1),
 });
 
@@ -10,7 +10,7 @@ export async function triggerPhraseOfTheDay(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const config = schema.parse(environment);
-  const baseUrl = config.CHATTY_REST_URL.trim().replace(/\/$/, "");
+  const baseUrl = config.SLOVELY_REST_URL.trim().replace(/\/$/, "");
   const response = await fetchImpl(`${baseUrl}/v1/admin/phrase-of-the-day/trigger`, {
     method: "POST",
     headers: {

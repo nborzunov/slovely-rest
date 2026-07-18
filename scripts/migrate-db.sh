@@ -6,10 +6,10 @@ if [[ -x /opt/migrations/bin/alembic ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STACK_SCRIPT="${ROOT}/../chatty-stack/scripts/migrate-db.sh"
+STACK_SCRIPT="${ROOT}/../slovely-stack/scripts/migrate-db.sh"
 
 if [[ ! -x "${STACK_SCRIPT}" ]]; then
-  echo "ERROR: ${STACK_SCRIPT} not found. Clone chatty-stack beside chatty-rest." >&2
+  echo "ERROR: ${STACK_SCRIPT} not found. Clone slovely-stack beside slovely-rest." >&2
   exit 1
 fi
 

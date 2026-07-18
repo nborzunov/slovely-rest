@@ -22,7 +22,7 @@ const app = createApp(config, database);
 app.decorate(
   "messageService",
   await MessageService.create(config, app.store, "prompts", fetch, async (purpose, result) => {
-    await app.services.analytics.record("llm.request.completed", "chatty-rest", undefined, {
+    await app.services.analytics.record("llm.request.completed", "slovely-rest", undefined, {
       purpose,
       requested_model: result.requestedModel,
       actual_model: result.actualModel,
@@ -33,7 +33,7 @@ app.decorate(
 app.decorate(
   "phraseService",
   await PhraseService.create(config, app.store, "prompts", fetch, async (result) => {
-    await app.services.analytics.record("llm.request.completed", "chatty-rest", undefined, {
+    await app.services.analytics.record("llm.request.completed", "slovely-rest", undefined, {
       purpose: "phrase",
       requested_model: result.requestedModel,
       actual_model: result.actualModel,

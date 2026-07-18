@@ -14,14 +14,14 @@ describe("phrase cron", () => {
 
     await triggerPhraseOfTheDay(
       {
-        CHATTY_REST_URL: "http://chatty-rest.railway.internal:8080/",
+        SLOVELY_REST_URL: "http://slovely-rest.railway.internal:8080/",
         ADMIN_REST_API_TOKEN: "admin-token",
       },
       fetchImpl,
     );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      "http://chatty-rest.railway.internal:8080/v1/admin/phrase-of-the-day/trigger",
+      "http://slovely-rest.railway.internal:8080/v1/admin/phrase-of-the-day/trigger",
     );
     expect(fetchImpl.mock.calls[0]?.[1]).toEqual({
       method: "POST",
@@ -37,7 +37,7 @@ describe("phrase cron", () => {
 
     await expect(
       triggerPhraseOfTheDay(
-        { CHATTY_REST_URL: "http://rest", ADMIN_REST_API_TOKEN: "wrong-token" },
+        { SLOVELY_REST_URL: "http://rest", ADMIN_REST_API_TOKEN: "wrong-token" },
         fetchImpl,
       ),
     ).rejects.toThrow("Phrase generation failed (401)");

@@ -5,7 +5,7 @@ import * as schema from "../dist/schema.js";
 
 const { Pool } = pg;
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL ?? "postgresql://chatty:chatty@127.0.0.1:5432/chatty",
+  connectionString: process.env.DATABASE_URL ?? "postgresql://slovely:slovely@127.0.0.1:5432/slovely",
 });
 
 try {
