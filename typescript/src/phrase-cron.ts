@@ -5,12 +5,20 @@ const schema = z.object({
   ADMIN_REST_API_TOKEN: z.string().min(1),
 });
 
+function normalizeRestUrl(value: string): string {
+  let restUrl = value.trim().replace(/\/$/, "");
+  if (!restUrl.includes("://")) restUrl = `http://${restUrl}`;
+  const url = new URL(restUrl);
+  if (url.hostname.endsWith(".railway.internal") && !url.port) url.port = "8080";
+  return url.toString().replace(/\/$/, "");
+}
+
 export async function triggerPhraseOfTheDay(
   environment: NodeJS.ProcessEnv = process.env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const config = schema.parse(environment);
-  const baseUrl = config.SLOVELY_REST_URL.trim().replace(/\/$/, "");
+  const baseUrl = normalizeRestUrl(config.SLOVELY_REST_URL);
   const response = await fetchImpl(`${baseUrl}/v1/admin/phrase-of-the-day/trigger`, {
     method: "POST",
     headers: {

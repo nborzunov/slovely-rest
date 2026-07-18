@@ -30,6 +30,29 @@ describe("phrase cron", () => {
     output.mockRestore();
   });
 
+  it("normalizes bare Railway internal REST hostnames", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ id: 43 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    await triggerPhraseOfTheDay(
+      {
+        SLOVELY_REST_URL: "slovely-rest.railway.internal",
+        ADMIN_REST_API_TOKEN: "admin-token",
+      },
+      fetchImpl,
+    );
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      "http://slovely-rest.railway.internal:8080/v1/admin/phrase-of-the-day/trigger",
+    );
+    output.mockRestore();
+  });
+
   it("fails the Railway execution when REST rejects the trigger", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
