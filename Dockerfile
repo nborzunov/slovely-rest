@@ -19,6 +19,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY .env.defaults ./
+COPY scripts ./scripts
 COPY prompts ./prompts
 COPY locales ./locales
 COPY eval ./eval
