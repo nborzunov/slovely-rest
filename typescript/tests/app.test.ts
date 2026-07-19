@@ -221,4 +221,33 @@ describe("REST lifecycle", () => {
     expect(items.some((item) => item.key === "llm_provider")).toBe(false);
     await app.close();
   });
+
+  it("returns paywall payload when service opener is blocked", async () => {
+    const { PaywallError } = await import("../src/subscription-service.js");
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    const opener = vi.fn();
+    app.decorate("messageService", { practice: vi.fn(), opener });
+    app.decorate("stt", { transcribe: vi.fn() });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
+      new PaywallError({
+        detail: "Payment required",
+        paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+      }),
+    );
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/messages/opener?user_id=42",
+      headers: { authorization: "Bearer token" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      detail: "Payment required",
+      paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+    });
+    expect(opener).not.toHaveBeenCalled();
+    await app.close();
+  });
 });

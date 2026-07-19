@@ -55,8 +55,16 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     return result;
   });
 
-  app.post("/v1/me/messages/opener", { preHandler: userAuth }, async (request) => {
+  app.post("/v1/me/messages/opener", { preHandler: userAuth }, async (request, reply) => {
     const userId = requireUserId(request);
+    try {
+      await app.services.subscriptions.assertCanPractice(userId);
+    } catch (error) {
+      if (error instanceof PaywallError) {
+        return reply.status(403).send({ ...error.payload, request_id: request.id });
+      }
+      throw error;
+    }
     const settings = await app.store.getSettings(userId);
     const result = await app.messageService.opener(userId);
     await app.services.analytics.record("opener.generated", "slovely-web", userId, {

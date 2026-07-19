@@ -331,10 +331,18 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     return result;
   });
 
-  app.post("/v1/messages/opener", { preHandler: serviceAuth }, async (request) => {
+  app.post("/v1/messages/opener", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = z
       .object({ user_id: z.coerce.number().int().positive() })
       .parse(request.query);
+    try {
+      await app.services.subscriptions.assertCanPractice(user_id);
+    } catch (error) {
+      if (error instanceof PaywallError) {
+        return reply.status(403).send({ ...error.payload, request_id: request.id });
+      }
+      throw error;
+    }
     const settings = await app.store.getSettings(user_id);
     const result = await app.messageService.opener(user_id);
     await app.services.analytics.record("opener.generated", "slovely-rest", user_id, {

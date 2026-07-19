@@ -55,6 +55,42 @@ describe("user routes", () => {
     await app.close();
   });
 
+  it("returns paywall payload when opener is requested without remaining practice turns", async () => {
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    const opener = vi.fn();
+    app.decorate("messageService", { practice: vi.fn(), opener });
+    app.decorate("stt", { transcribe: vi.fn() });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
+      new PaywallError({
+        detail:
+          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+        paywall: {
+          message:
+            "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+          checkout_url: "https://checkout.test",
+        },
+      }),
+    );
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/me/messages/opener",
+      headers: { authorization: `Bearer ${await userToken()}` },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      paywall: {
+        message:
+          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+        checkout_url: "https://checkout.test",
+      },
+    });
+    expect(opener).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("blocks checkout generation for premium users", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);
