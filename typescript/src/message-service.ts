@@ -428,7 +428,7 @@ export class MessageService {
       allowExplicitMemoryCallback: allowMemoryCallback,
       milestoneInstruction,
     });
-    const [correctionResult, conversation] = await Promise.all([
+    const [correctionResult, conversationResult] = await Promise.all([
       this.llm
         .generate({
           purpose: "correction",
@@ -441,30 +441,65 @@ export class MessageService {
           ],
           schema: correctionSchema,
         })
-        .then((value) => ({ value, error: null }))
+        .then((value) => ({ value, error: null as unknown }))
         .catch((error: unknown) => ({ value: null, error })),
-      this.llm.generate<string>({
-        purpose: "conversation",
-        messages: [
-          {
-            role: "system",
-            content: conversationSystem,
-          },
-          ...history.map((item) => ({
-            role: item.role as "user" | "assistant",
-            content: item.content,
-          })),
-          { role: "user", content: text },
-        ],
-      }),
+      this.llm
+        .generate<string>({
+          purpose: "conversation",
+          messages: [
+            {
+              role: "system",
+              content: conversationSystem,
+            },
+            ...history.map((item) => ({
+              role: item.role as "user" | "assistant",
+              content: item.content,
+            })),
+            { role: "user", content: text },
+          ],
+        })
+        .then((value) => ({ value, error: null as unknown }))
+        .catch((error: unknown) => ({ value: null, error })),
     ]);
     const rawCorrection = normalizeCorrection(correctionResult.value?.value ?? null);
+    const correctionFailed = Boolean(correctionResult.error) || !rawCorrection;
+    await this.store.recordOperationAttempt({
+      userId,
+      operation: "correction",
+      status: correctionFailed ? "fail" : "success",
+      ...(correctionFailed
+        ? {
+            errorMessage: correctionResult.error
+              ? errorMessage(correctionResult.error)
+              : "Correction produced no usable output",
+          }
+        : {}),
+    });
     if (correctionResult.error) {
       console.error("Correction check failed", {
         userId,
         error: errorMessage(correctionResult.error),
       });
     }
+    if (conversationResult.error || !conversationResult.value) {
+      await this.store.recordOperationAttempt({
+        userId,
+        operation: "conversation",
+        status: "fail",
+        errorMessage: conversationResult.error
+          ? errorMessage(conversationResult.error)
+          : "Conversation produced no usable output",
+      });
+      throw conversationResult.error instanceof Error
+        ? conversationResult.error
+        : new Error("Conversation produced no usable output");
+    }
+    const conversation = conversationResult.value;
+    await this.store.recordOperationAttempt({
+      userId,
+      operation: "conversation",
+      status: "success",
+    });
     await Promise.all([
       ...(correctionResult.value ? [this.telemetry("correction", correctionResult.value)] : []),
       this.telemetry("conversation", conversation),
@@ -509,8 +544,22 @@ export class MessageService {
       try {
         const speed = { slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1;
         audio = await synthesizeSlovenian(this.config, conversation.value, speed, this.fetchImpl);
-      } catch {
+      } catch (error) {
         ttsFailed = true;
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "tts",
+          status: "fail",
+          errorMessage: errorMessage(error),
+        });
+      }
+      if (!ttsFailed) {
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "tts",
+          status: audio ? "success" : "fail",
+          ...(audio ? {} : { errorMessage: "TTS produced no audio" }),
+        });
       }
     }
     await this.store.recordChatTurn({

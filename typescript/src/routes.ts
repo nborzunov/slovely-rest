@@ -517,6 +517,20 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       result.rawResponse && typeof result.rawResponse === "object"
         ? (result.rawResponse as Record<string, unknown>)
         : undefined;
+    const usableText = Boolean(result.text?.trim());
+    await app.store.recordOperationAttempt({
+      userId: user_id,
+      operation: "stt",
+      status: usableText ? "success" : "fail",
+      ...(usableText
+        ? {}
+        : { errorMessage: "STT produced no usable text" }),
+      details: {
+        provider: result.provider,
+        model: result.model,
+        fallback_triggered: chain?.fallback_triggered === true,
+      },
+    });
     if (chain?.fallback_triggered === true) {
       await app.store.query(
         `INSERT INTO integration_errors

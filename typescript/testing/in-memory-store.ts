@@ -1,5 +1,10 @@
 import { emptyLearnerMemory, type LearnerMemory } from "../src/learner-memory.js";
 import type { StorePort } from "../src/store.js";
+import {
+  mergeReliabilityCounts,
+  type OperationAttemptInput,
+  type ReliabilityFailure,
+} from "../src/tracked-operations.js";
 
 export type InMemorySettings = {
   level: string;
@@ -20,10 +25,16 @@ export type InMemorySettings = {
   [key: string]: unknown;
 };
 
+export type InMemoryOperationAttempt = OperationAttemptInput & {
+  id: number;
+  createdAt: Date;
+};
+
 export type InMemoryStoreState = {
   settings: InMemorySettings;
   patterns: Map<string, { occurrenceCount: number; firstExplanation: string | null }>;
   history: { role: "user" | "assistant"; content: string }[];
+  operationAttempts: InMemoryOperationAttempt[];
 };
 
 export function defaultInMemorySettings(
@@ -49,12 +60,6 @@ export function defaultInMemorySettings(
   };
 }
 
-function notImplemented(method: string): (...args: never[]) => Promise<never> {
-  return async () => {
-    throw new Error(`InMemoryStore: ${method} is not implemented`);
-  };
-}
-
 /**
  * In-memory Store adapter for Vitest. Implements Practice Turn / memory / pattern
  * behaviour used by MessageService; other methods throw until filled in.
@@ -68,6 +73,7 @@ export function createInMemoryStore(
     settings: defaultInMemorySettings(initial),
     patterns: new Map(),
     history: [],
+    operationAttempts: [],
   };
 
   const implemented: Partial<StorePort> = {
@@ -78,6 +84,7 @@ export function createInMemoryStore(
       state.history.push({ role, content });
     },
     recordChatTurn: async () => 1,
+    getLatestChatTurn: async () => null,
     patchSettings: async (_userId, patch) => {
       state.settings = { ...state.settings, ...patch };
       return { ...state.settings } as Awaited<ReturnType<StorePort["getSettings"]>>;
@@ -124,19 +131,61 @@ export function createInMemoryStore(
       state.patterns.set(key, updated);
       return updated;
     },
+    recordOperationAttempt: async (input) => {
+      state.operationAttempts.push({
+        ...input,
+        id: state.operationAttempts.length + 1,
+        createdAt: new Date(),
+      });
+    },
+    getReliabilitySummary: async (hours = 24) => {
+      const since = Date.now() - hours * 3_600_000;
+      const counts = new Map<
+        string,
+        { operation: string; attempts: number; successes: number; failures: number }
+      >();
+      for (const attempt of state.operationAttempts) {
+        if (attempt.createdAt.getTime() < since) continue;
+        const current = counts.get(attempt.operation) ?? {
+          operation: attempt.operation,
+          attempts: 0,
+          successes: 0,
+          failures: 0,
+        };
+        current.attempts += 1;
+        if (attempt.status === "success") current.successes += 1;
+        else current.failures += 1;
+        counts.set(attempt.operation, current);
+      }
+      return mergeReliabilityCounts([...counts.values()]);
+    },
+    listReliabilityFailures: async (operation, hours = 24, page = 1, limit = 50) => {
+      const since = Date.now() - hours * 3_600_000;
+      const failures = state.operationAttempts
+        .filter(
+          (attempt) =>
+            attempt.operation === operation &&
+            attempt.status === "fail" &&
+            attempt.createdAt.getTime() >= since,
+        )
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      const start = (page - 1) * limit;
+      const pageRows: ReliabilityFailure[] = failures.slice(start, start + limit).map((row) => ({
+        id: row.id,
+        user_id: row.userId ?? null,
+        operation: row.operation,
+        error_message: row.errorMessage ?? null,
+        details: row.details ?? {},
+        created_at: row.createdAt.toISOString(),
+      }));
+      return { failures: pageRows, total: failures.length };
+    },
   };
 
-  const store = new Proxy({ ...implemented, ...overrides } as StorePort, {
-    get(target, prop, receiver) {
-      if (typeof prop === "string" && !(prop in target)) {
-        return notImplemented(prop);
-      }
-      return Reflect.get(target, prop, receiver);
-    },
-    set(target, prop, value, receiver) {
-      return Reflect.set(target, prop, value, receiver);
-    },
-  });
+  const store = {
+    ...implemented,
+    ...overrides,
+  } as StorePort;
 
   return { store, state };
 }

@@ -281,6 +281,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/reliability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Reliability */
+        get: operations["admin_reliability_v1_admin_reliability_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reliability/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Reliability Failures */
+        get: operations["admin_reliability_failures_v1_admin_reliability_failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/costs": {
         parameters: {
             query?: never;
@@ -1816,6 +1850,63 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** ReliabilityOperationSummary */
+        ReliabilityOperationSummary: {
+            /** Operation */
+            operation: string;
+            /** Label */
+            label: string;
+            /** Attempts */
+            attempts: number;
+            /** Successes */
+            successes: number;
+            /** Failures */
+            failures: number;
+            /** Success Rate */
+            success_rate?: number | null;
+        };
+        /** ReliabilityResponse */
+        ReliabilityResponse: {
+            /** Window Hours */
+            window_hours: number;
+            /** Operations */
+            operations: components["schemas"]["ReliabilityOperationSummary"][];
+        };
+        /** ReliabilityFailure */
+        ReliabilityFailure: {
+            /** Id */
+            id: number;
+            /** User Id */
+            user_id?: number | null;
+            /** Operation */
+            operation: string;
+            /** Error Message */
+            error_message?: string | null;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ReliabilityFailuresResponse */
+        ReliabilityFailuresResponse: {
+            /** Window Hours */
+            window_hours: number;
+            /** Operation */
+            operation: string;
+            /** Failures */
+            failures: components["schemas"]["ReliabilityFailure"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Limit */
+            limit: number;
+        };
         /** LinkRequest */
         LinkRequest: {
             /**
@@ -3035,6 +3126,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+        };
+    };
+    admin_reliability_v1_admin_reliability_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReliabilityResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_reliability_failures_v1_admin_reliability_failures_get: {
+        parameters: {
+            query: {
+                operation: string;
+                hours?: number;
+                page?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReliabilityFailuresResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

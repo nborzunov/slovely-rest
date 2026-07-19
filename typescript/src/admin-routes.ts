@@ -140,6 +140,37 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
         )) === "true",
     };
   });
+  app.get("/v1/admin/reliability", { preHandler: admin }, async (request) => {
+    const { hours } = z
+      .object({ hours: z.coerce.number().int().min(1).max(168).default(24) })
+      .parse(request.query);
+    return {
+      window_hours: hours,
+      operations: await app.store.getReliabilitySummary(hours),
+    };
+  });
+  app.get("/v1/admin/reliability/failures", { preHandler: admin }, async (request) => {
+    const query = pageQuery
+      .extend({
+        hours: z.coerce.number().int().min(1).max(168).default(24),
+        operation: z.string().trim().min(1),
+      })
+      .parse(request.query);
+    const data = await app.store.listReliabilityFailures(
+      query.operation,
+      query.hours,
+      query.page,
+      query.limit,
+    );
+    return {
+      window_hours: query.hours,
+      operation: query.operation,
+      failures: data.failures,
+      total: data.total,
+      page: query.page,
+      limit: query.limit,
+    };
+  });
   app.get("/v1/admin/costs", { preHandler: admin }, async (request) => {
     const { days } = z
       .object({ days: z.coerce.number().int().min(1).max(365).default(30) })

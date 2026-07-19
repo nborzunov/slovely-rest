@@ -92,6 +92,22 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
        VALUES ($1,$2,$3,$4,$5,NOW())`,
       [userId, result.model, bytes.byteLength, result.latencyMs, request.id],
     );
+    const chain =
+      result.rawResponse && typeof result.rawResponse === "object"
+        ? (result.rawResponse as Record<string, unknown>)
+        : undefined;
+    const usableText = Boolean(result.text?.trim());
+    await app.store.recordOperationAttempt({
+      userId,
+      operation: "stt",
+      status: usableText ? "success" : "fail",
+      ...(usableText ? {} : { errorMessage: "STT produced no usable text" }),
+      details: {
+        provider: result.provider,
+        model: result.model,
+        fallback_triggered: chain?.fallback_triggered === true,
+      },
+    });
     return {
       text: result.text,
       latency_ms: result.latencyMs,

@@ -22,12 +22,19 @@ import {
   learnerLifecycleState,
   learnerPatternOccurrences,
   lifecycleOutreachPackages,
+  operationAttempts,
   phraseOfTheDay,
   userIdentities,
   users,
   userSettings,
   voiceReplyTranscriptions,
 } from "./schema.js";
+import {
+  mergeReliabilityCounts,
+  type OperationAttemptInput,
+  type ReliabilityFailure,
+  type ReliabilityOperationSummary,
+} from "./tracked-operations.js";
 
 export { parseCelebratedMilestones } from "./practice-milestones.js";
 
@@ -797,5 +804,80 @@ export class Store {
 
   query<Row extends Record<string, unknown>>(sql: string, values: unknown[] = []) {
     return this.pool.query<Row>(sql, values);
+  }
+
+  async recordOperationAttempt(input: OperationAttemptInput): Promise<void> {
+    await this.db.insert(operationAttempts).values({
+      userId: input.userId ?? null,
+      operation: input.operation,
+      status: input.status,
+      errorMessage: input.errorMessage ?? null,
+      details: input.details ?? {},
+      createdAt: new Date(),
+    });
+  }
+
+  async getReliabilitySummary(hours = 24): Promise<ReliabilityOperationSummary[]> {
+    const since = new Date(Date.now() - hours * 3_600_000);
+    const result = await this.pool.query<{
+      operation: string;
+      attempts: number;
+      successes: number;
+      failures: number;
+    }>(
+      `SELECT operation,
+              COUNT(*)::int AS attempts,
+              COUNT(*) FILTER (WHERE status = 'success')::int AS successes,
+              COUNT(*) FILTER (WHERE status = 'fail')::int AS failures
+       FROM operation_attempts
+       WHERE created_at >= $1
+       GROUP BY operation`,
+      [since],
+    );
+    return mergeReliabilityCounts(result.rows);
+  }
+
+  async listReliabilityFailures(
+    operation: string,
+    hours = 24,
+    page = 1,
+    limit = 50,
+  ): Promise<{ failures: ReliabilityFailure[]; total: number }> {
+    const since = new Date(Date.now() - hours * 3_600_000);
+    const offset = (page - 1) * limit;
+    const [rows, count] = await Promise.all([
+      this.pool.query<{
+        id: number;
+        user_id: number | null;
+        operation: string;
+        error_message: string | null;
+        details: Record<string, unknown> | null;
+        created_at: Date;
+      }>(
+        `SELECT id, user_id, operation, error_message, details, created_at
+         FROM operation_attempts
+         WHERE operation = $1 AND status = 'fail' AND created_at >= $2
+         ORDER BY created_at DESC
+         LIMIT $3 OFFSET $4`,
+        [operation, since, limit, offset],
+      ),
+      this.pool.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM operation_attempts
+         WHERE operation = $1 AND status = 'fail' AND created_at >= $2`,
+        [operation, since],
+      ),
+    ]);
+    return {
+      failures: rows.rows.map((row) => ({
+        id: row.id,
+        user_id: row.user_id,
+        operation: row.operation,
+        error_message: row.error_message,
+        details: row.details ?? {},
+        created_at: row.created_at.toISOString(),
+      })),
+      total: Number(count.rows[0]?.count ?? 0),
+    };
   }
 }

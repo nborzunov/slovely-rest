@@ -295,6 +295,20 @@ export const practiceTurns = pgTable(
   (table) => [unique().on(table.userId, table.idempotencyKey)],
 );
 
+export const operationAttempts = pgTable(
+  "operation_attempts",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: bigint("user_id", { mode: "number" }),
+    operation: text("operation").notNull(),
+    status: text("status").notNull(),
+    errorMessage: text("error_message"),
+    details: jsonb("details").notNull().default({}),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [index("idx_operation_attempts_operation_created").on(table.operation, table.createdAt)],
+);
+
 export const practiceReplaySummaries = pgTable("practice_replay_summaries", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   practiceTurnId: bigint("practice_turn_id", { mode: "number" }).notNull().unique(),
