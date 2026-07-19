@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { triggerPhraseOfTheDay } from "../src/phrase-cron.js";
 
 describe("phrase cron", () => {
-  it("calls the secured phrase trigger and exits after success", async () => {
+  it("calls the secured Daily Phrase trigger and exits after success", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ id: 42 }), {
+      new Response(JSON.stringify({ status: "ok", delivered: 3, localDate: "2026-07-19" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -27,12 +27,15 @@ describe("phrase cron", () => {
       method: "POST",
       headers: { authorization: "Bearer admin-token", accept: "application/json" },
     });
+    expect(output).toHaveBeenCalledWith(
+      "Daily Phrase job ok (delivered=3, localDate=2026-07-19)\n",
+    );
     output.mockRestore();
   });
 
   it("normalizes bare Railway internal REST hostnames", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ id: 43 }), {
+      new Response(JSON.stringify({ status: "outside_window", delivered: 0, localDate: "2026-07-19" }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -63,6 +66,6 @@ describe("phrase cron", () => {
         { SLOVELY_REST_URL: "http://rest", ADMIN_REST_API_TOKEN: "wrong-token" },
         fetchImpl,
       ),
-    ).rejects.toThrow("Phrase generation failed (401)");
+    ).rejects.toThrow("Daily Phrase delivery failed (401)");
   });
 });

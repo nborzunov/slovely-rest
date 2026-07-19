@@ -421,6 +421,9 @@ export class Store {
       )
       .limit(1);
     if (!existing[0]) throw new Error("Failed to record learner phrase history");
+    if (source === "daily") {
+      throw new Error(`Daily Phrase already in learner history: ${input.phraseText}`);
+    }
     return {
       ...existing[0],
       examples: (existing[0].examples as string[] | null) ?? [],
@@ -504,6 +507,7 @@ export class Store {
          ON ui.user_id = ldp.user_id AND ui.provider = 'telegram'
        LEFT JOIN user_settings us ON us.user_id = ldp.user_id
        WHERE ldp.telegram_delivered = FALSE
+         AND ldp.source = 'daily'
        ORDER BY ldp.id`,
     );
     return result.rows.map((row) => ({
@@ -676,6 +680,7 @@ export class Store {
       id: number;
       userId: number;
       telegramId: number;
+      uiLang: string;
       bubbles: LifecycleBubble[];
     }>
   > {
@@ -683,15 +688,18 @@ export class Store {
       id: string;
       user_id: string;
       telegram_id: string;
+      ui_lang: string;
       bubbles: LifecycleBubble[];
     }>(
       `SELECT p.id::text AS id,
               p.user_id::text AS user_id,
               ui.provider_id AS telegram_id,
+              COALESCE(us.ui_lang, 'en') AS ui_lang,
               p.bubbles
        FROM lifecycle_outreach_packages p
        INNER JOIN user_identities ui
          ON ui.user_id = p.user_id AND ui.provider = 'telegram'
+       LEFT JOIN user_settings us ON us.user_id = p.user_id
        WHERE p.telegram_delivered = FALSE
        ORDER BY p.id`,
     );
@@ -699,6 +707,7 @@ export class Store {
       id: Number(row.id),
       userId: Number(row.user_id),
       telegramId: Number(row.telegram_id),
+      uiLang: row.ui_lang,
       bubbles: row.bubbles,
     }));
   }

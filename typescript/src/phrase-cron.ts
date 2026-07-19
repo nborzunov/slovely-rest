@@ -28,10 +28,18 @@ export async function triggerPhraseOfTheDay(
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 500);
-    throw new Error(`Phrase generation failed (${response.status}): ${detail}`);
+    throw new Error(`Daily Phrase delivery failed (${response.status}): ${detail}`);
   }
-  const phrase = z.object({ id: z.coerce.number().int().positive() }).parse(await response.json());
-  process.stdout.write(`Phrase of the day generated (id=${phrase.id})\n`);
+  const result = z
+    .object({
+      status: z.enum(["ok", "outside_window"]),
+      delivered: z.number().int().nonnegative(),
+      localDate: z.string(),
+    })
+    .parse(await response.json());
+  process.stdout.write(
+    `Daily Phrase job ${result.status} (delivered=${result.delivered}, localDate=${result.localDate})\n`,
+  );
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

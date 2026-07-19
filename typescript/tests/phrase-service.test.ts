@@ -14,77 +14,183 @@ const config = loadConfig({
   OPENROUTER_API_KEY: "openrouter-token",
 });
 
-describe("PhraseService", () => {
-  it("routes both phrase passes through OpenRouter and persists the selection", async () => {
-    const query = vi
-      .fn<Store["query"]>()
-      .mockResolvedValueOnce({ rows: [{ phrase_text: "Star phrase" }], rowCount: 1 } as never)
-      .mockResolvedValueOnce({
-        rows: [
+function mockLlm(
+  phrase = "Imeti polne roke dela",
+  translation = "To have one's hands full",
+  example = "Imam polne roke dela. (I have my hands full.)",
+) {
+  return vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "provider/phrase",
+        choices: [
+          { message: { content: JSON.stringify({ phrases: Array(10).fill("Phrase") }) } },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        model: "provider/phrase",
+        choices: [
           {
-            id: 4,
-            phrase_text: "Imeti polne roke dela",
-            translation: "To have one's hands full",
-            examples: ["A", "B"],
-            date_sent: new Date(),
-            useful_count: 0,
-            not_useful_count: 0,
-            telegram_broadcasted: false,
+            message: {
+              content: JSON.stringify({
+                phrase,
+                translation,
+                examples: [example],
+              }),
+            },
           },
         ],
-        rowCount: 1,
-      } as never);
-    const store = { query } as unknown as Store;
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({
-          model: "provider/phrase",
-          choices: [
-            { message: { content: JSON.stringify({ phrases: Array(10).fill("Phrase") }) } },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(
-        Response.json({
-          model: "provider/phrase",
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  phrase: "Imeti polne roke dela",
-                  translation: "To have one's hands full",
-                  examples: ["A", "B"],
-                }),
-              },
-            },
-          ],
-        }),
-      );
+      }),
+    );
+}
+
+describe("PhraseService", () => {
+  it("selects a Daily Phrase for a learner excluding that learner's history", async () => {
+    const query = vi.fn<Store["query"]>();
+    const getSettings = vi.fn<Store["getSettings"]>().mockResolvedValue({
+      userId: 11,
+      level: "beginner",
+      topic: "everyday",
+      uiLang: "ru",
+      explanationLang: "en",
+      sessionTopicText: null,
+      pendingAction: null,
+      awaitingTopicChangeOpener: false,
+      pronouns: null,
+      correctionMode: "comprehensive",
+      replyMode: "text",
+      voiceSpeed: "normal",
+      explanationsInYourLanguage: false,
+    } as never);
+    const learnerPhraseHistory = vi
+      .fn<Store["learnerPhraseHistory"]>()
+      .mockResolvedValue(["Star phrase"]);
+    const learnerPhraseFeedback = vi.fn<Store["learnerPhraseFeedback"]>().mockResolvedValue({
+      moreLikeThis: ["Všeč mi je."],
+      notForMe: ["Ne zanima me."],
+    });
+    const recordLearnerPhrase = vi.fn<Store["recordLearnerPhrase"]>().mockResolvedValue({
+      id: 4,
+      userId: 11,
+      phraseText: "Imeti polne roke dela",
+      translation: "Быть по уши в делах",
+      examples: ["Imam polne roke dela. (Я по уши в делах.)"],
+      feedback: null,
+      telegramDelivered: false,
+      localDate: "2026-07-19",
+      createdAt: new Date("2026-07-19T08:00:00Z"),
+    });
+    const store = {
+      query,
+      getSettings,
+      learnerPhraseHistory,
+      learnerPhraseFeedback,
+      recordLearnerPhrase,
+      getHistory: vi.fn().mockResolvedValue([]),
+    } as unknown as Store;
+    const fetchMock = mockLlm(
+      "Imeti polne roke dela",
+      "Быть по уши в делах",
+      "Imam polne roke dela. (Я по уши в делах.)",
+    );
     const service = await PhraseService.create(
       config,
       store,
       new URL("../../prompts", import.meta.url).pathname,
       fetchMock,
     );
-    await expect(service.generate()).resolves.toMatchObject({ id: 4 });
+
+    await expect(service.selectForLearner(11, "2026-07-19")).resolves.toMatchObject({
+      id: 4,
+      phraseText: "Imeti polne roke dela",
+    });
+
+    expect(learnerPhraseHistory).toHaveBeenCalledWith(11);
+    expect(learnerPhraseFeedback).toHaveBeenCalledWith(11);
+    expect(getSettings).toHaveBeenCalledWith(11);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const generateBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      messages: Array<{ content: string }>;
+    };
+    expect(generateBody.messages[0]?.content).toContain("Star phrase");
+    expect(generateBody.messages[0]?.content).toContain("beginner");
+    const selectBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as {
+      messages: Array<{ content: string }>;
+    };
+    expect(selectBody.messages[0]?.content).toContain("ru");
+    expect(selectBody.messages[0]?.content).toContain("Všeč mi je.");
+    expect(selectBody.messages[0]?.content).toContain("Ne zanima me.");
+    expect(recordLearnerPhrase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 11,
+        phraseText: "Imeti polne roke dela",
+        translation: "Быть по уши в делах",
+        examples: ["Imam polne roke dela. (Я по уши в делах.)"],
+        localDate: "2026-07-19",
+      }),
+    );
     for (const call of fetchMock.mock.calls) {
-      const requestBody = call[1]?.body;
-      if (typeof requestBody !== "string") throw new Error("Expected JSON request body");
       const body = z
         .object({ model: z.string() })
         .passthrough()
-        .parse(JSON.parse(requestBody) as unknown);
+        .parse(JSON.parse(String(call[1]?.body)) as unknown);
       expect(body.model).toBe(config.openrouter.models.phrase);
     }
-    expect(query.mock.calls[1]?.[1]).toEqual([
-      "Imeti polne roke dela",
-      "To have one's hands full",
-      JSON.stringify(["A", "B"]),
-    ]);
     await expect(
       readFile(new URL("../../prompts/phrase_generate.txt", import.meta.url)),
     ).resolves.toBeTruthy();
+  });
+
+  it("falls back to a generic Daily Phrase when learner context is thin", async () => {
+    const getSettings = vi.fn<Store["getSettings"]>().mockResolvedValue({
+      userId: 12,
+      level: "intermediate",
+      topic: "everyday",
+      uiLang: "en",
+      explanationLang: "en",
+      sessionTopicText: null,
+      pendingAction: null,
+      awaitingTopicChangeOpener: false,
+      pronouns: null,
+      correctionMode: "comprehensive",
+      replyMode: "text",
+      voiceSpeed: "normal",
+      explanationsInYourLanguage: false,
+    } as never);
+    const store = {
+      query: vi.fn(),
+      getSettings,
+      learnerPhraseHistory: vi.fn().mockResolvedValue([]),
+      learnerPhraseFeedback: vi.fn().mockResolvedValue({ moreLikeThis: [], notForMe: [] }),
+      recordLearnerPhrase: vi.fn().mockResolvedValue({
+        id: 5,
+        userId: 12,
+        phraseText: "Se mi zdi.",
+        translation: "It seems to me.",
+        examples: ["Se mi zdi, da bo deževalo. (It seems to me that it will rain.)"],
+        feedback: null,
+        telegramDelivered: false,
+        localDate: "2026-07-19",
+        createdAt: new Date(),
+      }),
+      getHistory: vi.fn().mockResolvedValue([]),
+    } as unknown as Store;
+    const fetchMock = mockLlm("Se mi zdi.", "It seems to me.");
+    const service = await PhraseService.create(
+      config,
+      store,
+      new URL("../../prompts", import.meta.url).pathname,
+      fetchMock,
+    );
+
+    await expect(service.selectForLearner(12, "2026-07-19")).resolves.toMatchObject({ id: 5 });
+    const generateBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      messages: Array<{ content: string }>;
+    };
+    expect(generateBody.messages[0]?.content).toContain("(No history)");
+    expect(generateBody.messages[0]?.content).toContain("generic");
   });
 });

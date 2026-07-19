@@ -111,6 +111,7 @@ export class LifecycleService {
       promptText,
       premiumCardText,
       uiLang,
+      phraseId: phrase.id,
     });
     const result = await persistLifecyclePackage(this.store, {
       userId,

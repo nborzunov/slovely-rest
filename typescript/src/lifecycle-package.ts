@@ -16,6 +16,7 @@ export type LifecycleBubble = {
   text: string;
   notify: boolean;
   modality: "text";
+  phrase_id?: number;
 };
 
 export type LifecyclePackage = {
@@ -25,22 +26,22 @@ export type LifecyclePackage = {
 
 export function buildLifecyclePackage(
   decision: LifecycleOutreachDecision,
-  content: LifecyclePackageContent,
+  content: LifecyclePackageContent & { phraseId?: number },
 ): LifecyclePackage {
-  const bubbles: LifecycleBubble[] = [
-    {
-      kind: "phrase",
-      text: formatDailyPhraseCard({
-        phraseText: content.phraseText,
-        translation: content.translation,
-        examples: content.examples,
-        includeTip: decision.phraseIncludeTip,
-        uiLang: content.uiLang,
-      }),
-      notify: !decision.phraseSilent,
-      modality: "text",
-    },
-  ];
+  const phraseBubble: LifecycleBubble = {
+    kind: "phrase",
+    text: formatDailyPhraseCard({
+      phraseText: content.phraseText,
+      translation: content.translation,
+      examples: content.examples,
+      includeTip: decision.phraseIncludeTip,
+      uiLang: content.uiLang,
+    }),
+    notify: !decision.phraseSilent,
+    modality: "text",
+  };
+  if (content.phraseId !== undefined) phraseBubble.phrase_id = content.phraseId;
+  const bubbles: LifecycleBubble[] = [phraseBubble];
 
   if (decision.packageType === "paired") {
     bubbles.push({

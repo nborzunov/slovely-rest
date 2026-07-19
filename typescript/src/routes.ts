@@ -258,6 +258,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
             id: row.id,
             user_id: row.userId,
             telegram_id: row.telegramId,
+            ui_lang: row.uiLang,
             bubbles: row.bubbles,
           })),
         };
