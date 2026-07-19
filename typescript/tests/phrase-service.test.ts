@@ -90,7 +90,7 @@ describe("PhraseService", () => {
       learnerPhraseFeedback,
       recordLearnerPhrase,
       getHistory: vi.fn().mockResolvedValue([]),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const fetchMock = mockLlm(
       "Imeti polne roke dela",
       "Быть по уши в делах",
@@ -177,7 +177,7 @@ describe("PhraseService", () => {
         createdAt: new Date(),
       }),
       getHistory: vi.fn().mockResolvedValue([]),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const fetchMock = mockLlm("Se mi zdi.", "It seems to me.");
     const service = await PhraseService.create(
       config,

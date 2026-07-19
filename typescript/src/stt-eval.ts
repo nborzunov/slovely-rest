@@ -4,7 +4,7 @@ import path from "node:path";
 import { OpenRouterGateway } from "./openrouter.js";
 import { createSttForModel, type Transcription } from "./speech.js";
 import type { RestConfig } from "./config.js";
-import type { Store } from "./store.js";
+import type { StorePort } from "./store.js";
 
 export type SttEvalModel = { provider: string; model: string };
 
@@ -69,7 +69,7 @@ export class SttEvaluationService {
 
   constructor(
     private readonly config: RestConfig,
-    private readonly store: Store,
+    private readonly store: StorePort,
     private readonly samplesDirectory = path.resolve("eval/stt_samples"),
     private readonly fetchImpl: typeof fetch = fetch,
   ) {

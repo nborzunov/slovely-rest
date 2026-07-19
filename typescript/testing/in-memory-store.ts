@@ -1,0 +1,142 @@
+import { emptyLearnerMemory, type LearnerMemory } from "../src/learner-memory.js";
+import type { StorePort } from "../src/store.js";
+
+export type InMemorySettings = {
+  level: string;
+  topic: string;
+  sessionTopicText: string | null;
+  pronouns: string | null;
+  replyMode: string;
+  voiceSpeed: string;
+  explanationsInYourLanguage: boolean;
+  explanationLang: string;
+  awaitingTopicChangeOpener: boolean;
+  correctGuidanceShown: boolean;
+  repeatTipGuidanceShown: boolean;
+  practiceTurnCount: number;
+  lastEncouragementTurn: number;
+  learnerMemory: LearnerMemory;
+  celebratedMilestones: number[];
+  [key: string]: unknown;
+};
+
+export type InMemoryStoreState = {
+  settings: InMemorySettings;
+  patterns: Map<string, { occurrenceCount: number; firstExplanation: string | null }>;
+  history: { role: "user" | "assistant"; content: string }[];
+};
+
+export function defaultInMemorySettings(
+  overrides: Partial<InMemorySettings> = {},
+): InMemorySettings {
+  return {
+    level: "intermediate",
+    topic: "everyday",
+    sessionTopicText: null,
+    pronouns: "they",
+    replyMode: "text",
+    voiceSpeed: "normal",
+    explanationsInYourLanguage: true,
+    explanationLang: "en",
+    awaitingTopicChangeOpener: false,
+    correctGuidanceShown: false,
+    repeatTipGuidanceShown: false,
+    practiceTurnCount: 0,
+    lastEncouragementTurn: 0,
+    learnerMemory: emptyLearnerMemory(),
+    celebratedMilestones: [],
+    ...overrides,
+  };
+}
+
+function notImplemented(method: string): (...args: never[]) => Promise<never> {
+  return async () => {
+    throw new Error(`InMemoryStore: ${method} is not implemented`);
+  };
+}
+
+/**
+ * In-memory Store adapter for Vitest. Implements Practice Turn / memory / pattern
+ * behaviour used by MessageService; other methods throw until filled in.
+ * Returns a mutable plain object so tests can replace methods with spies.
+ */
+export function createInMemoryStore(
+  initial: Partial<InMemorySettings> = {},
+  overrides: Partial<StorePort> = {},
+): { store: StorePort; state: InMemoryStoreState } {
+  const state: InMemoryStoreState = {
+    settings: defaultInMemorySettings(initial),
+    patterns: new Map(),
+    history: [],
+  };
+
+  const implemented: Partial<StorePort> = {
+    getSettings: async () =>
+      ({ ...state.settings }) as Awaited<ReturnType<StorePort["getSettings"]>>,
+    getHistory: async () => [...state.history] as Awaited<ReturnType<StorePort["getHistory"]>>,
+    appendHistory: async (_userId, role, content) => {
+      state.history.push({ role, content });
+    },
+    recordChatTurn: async () => 1,
+    patchSettings: async (_userId, patch) => {
+      state.settings = { ...state.settings, ...patch };
+      return { ...state.settings } as Awaited<ReturnType<StorePort["getSettings"]>>;
+    },
+    resetCorrectionGuidance: async () => {
+      state.settings = {
+        ...state.settings,
+        correctGuidanceShown: false,
+        repeatTipGuidanceShown: false,
+      };
+      return { ...state.settings } as Awaited<ReturnType<StorePort["getSettings"]>>;
+    },
+    onPracticeTurnCompleted: async () => undefined,
+    resetConversation: async () => {
+      const memory = state.settings.learnerMemory;
+      state.settings = {
+        ...state.settings,
+        topic: "everyday",
+        sessionTopicText: null,
+        awaitingTopicChangeOpener: true,
+        learnerMemory: { ...memory, openThreads: [] },
+      };
+      state.history = [];
+      return { ...state.settings } as Awaited<ReturnType<StorePort["getSettings"]>>;
+    },
+    getPatternOccurrence: async (userId, patternKey, kind) => {
+      return state.patterns.get(`${userId}:${kind}:${patternKey}`) ?? null;
+    },
+    recordPatternOccurrence: async (input) => {
+      const key = `${input.userId}:${input.kind}:${input.patternKey}`;
+      const existing = state.patterns.get(key);
+      if (!existing) {
+        const created = {
+          occurrenceCount: 1,
+          firstExplanation: input.explanation || null,
+        };
+        state.patterns.set(key, created);
+        return created;
+      }
+      const updated = {
+        occurrenceCount: existing.occurrenceCount + 1,
+        firstExplanation: existing.firstExplanation ?? (input.explanation || null),
+      };
+      state.patterns.set(key, updated);
+      return updated;
+    },
+  };
+
+  const store = new Proxy({ ...implemented, ...overrides } as StorePort, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && !(prop in target)) {
+        return notImplemented(prop);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value, receiver) {
+      return Reflect.set(target, prop, value, receiver);
+    },
+  });
+
+  return { store, state };
+}

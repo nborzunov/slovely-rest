@@ -5,7 +5,7 @@ import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
 import { OpenRouterGateway, type LlmResult } from "./openrouter.js";
-import type { Store } from "./store.js";
+import type { StorePort } from "./store.js";
 
 const candidatesSchema = z.object({ phrases: z.array(z.string().min(1)).length(10) });
 const selectedSchema = z.object({
@@ -24,7 +24,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 
 export class PhraseService {
   private constructor(
-    private readonly store: Store,
+    private readonly store: StorePort,
     private readonly gateway: OpenRouterGateway,
     private readonly generatePrompt: string,
     private readonly selectPrompt: string,
@@ -33,7 +33,7 @@ export class PhraseService {
 
   static async create(
     config: RestConfig,
-    store: Store,
+    store: StorePort,
     promptsDirectory = "prompts",
     fetchImpl: typeof fetch = fetch,
     telemetry: Telemetry = () => Promise.resolve(),
@@ -157,10 +157,7 @@ export class PhraseService {
       .replace("{ui_lang}", settings.uiLang)
       .replace("{language_name}", languageName)
       .replace("{feedback}", feedbackBlock)
-      .replace(
-        "{mode}",
-        thinContext ? "generic" : "personalized",
-      );
+      .replace("{mode}", thinContext ? "generic" : "personalized");
     const selected = await this.gateway.generate({
       purpose: "phrase",
       messages: [{ role: "user", content: selectPrompt }],
@@ -193,7 +190,11 @@ export class PhraseService {
 
   async deliverDailyPhrases(now = new Date(), options: { force?: boolean } = {}) {
     if (!options.force && !isDailyPhraseWindow(now)) {
-      return { status: "outside_window" as const, delivered: 0, localDate: localDateInLjubljana(now) };
+      return {
+        status: "outside_window" as const,
+        delivered: 0,
+        localDate: localDateInLjubljana(now),
+      };
     }
     const localDate = localDateInLjubljana(now);
     const learners = await this.store.listRecentlyActiveLearners(now);
@@ -300,8 +301,5 @@ export function formatDailyPhraseCard(input: {
 }
 
 function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }

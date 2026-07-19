@@ -8,14 +8,37 @@ import { ZodError } from "zod";
 
 import type { RestConfig } from "./config.js";
 import type { Database } from "./database.js";
+import type { HowToSayService } from "./how-to-say-service.js";
+import type { LifecycleService } from "./lifecycle-service.js";
+import type { MessageService } from "./message-service.js";
+import type { PhraseService } from "./phrase-service.js";
 import { createPlatformServices } from "./platform-services.js";
 import { registerCoreRoutes } from "./routes.js";
 import { registerAdminRoutes } from "./admin-routes.js";
 import { registerPublicAuthRoutes } from "./public-auth.js";
 import { registerUserRoutes } from "./user-routes.js";
-import { Store } from "./store.js";
+import type { SttProvider } from "./speech.js";
+import { Store, type StorePort } from "./store.js";
 
-export function createApp(config: RestConfig, database: Database): FastifyInstance {
+type MessageServicePort = Pick<MessageService, "practice" | "opener">;
+type HowToSayServicePort = Pick<HowToSayService, "lookup">;
+
+/** Domain modules injected at the composition seam (prod and tests share this interface). */
+export type AppDomainDeps = {
+  messageService?: MessageService | MessageServicePort;
+  phraseService?: PhraseService;
+  howToSayService?: HowToSayService | HowToSayServicePort;
+  lifecycleService?: LifecycleService;
+  stt?: SttProvider;
+  store?: StorePort;
+  services?: ReturnType<typeof createPlatformServices>;
+};
+
+export function createApp(
+  config: RestConfig,
+  database: Database,
+  domain: AppDomainDeps = {},
+): FastifyInstance {
   const app = Fastify({
     logger: true,
     requestIdHeader: "x-request-id",
@@ -24,8 +47,13 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
   void app.register(cors, { origin: config.allowedOrigins, credentials: true });
   void app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
   void app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
-  app.decorate("services", createPlatformServices(database.pool, config));
-  app.decorate("store", new Store(database.db, database.pool));
+  app.decorate("services", domain.services ?? createPlatformServices(database.pool, config));
+  app.decorate("store", domain.store ?? new Store(database.db, database.pool));
+  if (domain.messageService) app.decorate("messageService", domain.messageService);
+  if (domain.phraseService) app.decorate("phraseService", domain.phraseService);
+  if (domain.howToSayService) app.decorate("howToSayService", domain.howToSayService);
+  if (domain.lifecycleService) app.decorate("lifecycleService", domain.lifecycleService);
+  if (domain.stt) app.decorate("stt", domain.stt);
   registerCoreRoutes(app, config);
   registerAdminRoutes(app, config);
   registerPublicAuthRoutes(app, config);
@@ -70,6 +98,11 @@ export function createApp(config: RestConfig, database: Database): FastifyInstan
 declare module "fastify" {
   interface FastifyInstance {
     services: ReturnType<typeof createPlatformServices>;
-    store: Store;
+    store: StorePort;
+    messageService: MessageService | MessageServicePort;
+    phraseService: PhraseService;
+    howToSayService: HowToSayService | HowToSayServicePort;
+    lifecycleService: LifecycleService;
+    stt: SttProvider;
   }
 }

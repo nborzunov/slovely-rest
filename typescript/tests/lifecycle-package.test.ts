@@ -145,7 +145,7 @@ describe("lifecycle packaging", () => {
       }),
       appendHistory,
       markLifecyclePromptSent: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
 
     const decision = decideLifecycleOutreach({
       now: morningAt("2026-03-15"),

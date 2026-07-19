@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { RestConfig } from "./config.js";
 import { OpenRouterGateway, type LlmResult } from "./openrouter.js";
 import { formatDailyPhraseCard, localDateInLjubljana } from "./phrase-service.js";
-import type { Store } from "./store.js";
+import type { StorePort } from "./store.js";
 
 const howToSaySchema = z.object({
   phrase: z.string().min(1),
@@ -32,7 +32,7 @@ export type HowToSayResponse = {
 
 export class HowToSayService {
   private constructor(
-    private readonly store: Store,
+    private readonly store: StorePort,
     private readonly gateway: OpenRouterGateway,
     private readonly prompt: string,
     private readonly telemetry: Telemetry,
@@ -40,7 +40,7 @@ export class HowToSayService {
 
   static async create(
     config: RestConfig,
-    store: Store,
+    store: StorePort,
     promptsDirectory = "prompts",
     fetchImpl: typeof fetch = fetch,
     telemetry: Telemetry = () => Promise.resolve(),

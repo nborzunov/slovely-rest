@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Database } from "../src/database.js";
+import type { SttProvider } from "../src/speech.js";
 
 const PREMIUM_CARD_EN =
   "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.";
@@ -34,13 +35,18 @@ function exhaustedTrialPool(uiLang = "en") {
   };
 }
 
+function stubStt(): SttProvider {
+  return { transcribe: vi.fn() } as unknown as SttProvider;
+}
+
 describe("user routes", () => {
   it("returns live Premium card paywall for authenticated web practice over quota", async () => {
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
-    const app = createApp(config, database);
     const practice = vi.fn();
-    app.decorate("messageService", { practice, opener: vi.fn() });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(config, database, {
+      messageService: { practice, opener: vi.fn() },
+      stt: stubStt(),
+    });
 
     const response = await app.inject({
       method: "POST",
@@ -64,10 +70,11 @@ describe("user routes", () => {
 
   it("returns live Premium card when opener is requested without remaining practice turns", async () => {
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
-    const app = createApp(config, database);
     const opener = vi.fn();
-    app.decorate("messageService", { practice: vi.fn(), opener });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(config, database, {
+      messageService: { practice: vi.fn(), opener },
+      stt: stubStt(),
+    });
 
     const response = await app.inject({
       method: "POST",
@@ -85,9 +92,10 @@ describe("user routes", () => {
 
   it("blocks checkout generation for premium users", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
-    const app = createApp(config, database);
-    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(config, database, {
+      messageService: { practice: vi.fn(), opener: vi.fn() },
+      stt: stubStt(),
+    });
     vi.spyOn(app.services.subscriptions, "isPremium").mockResolvedValue(true);
 
     const response = await app.inject({
@@ -102,11 +110,12 @@ describe("user routes", () => {
 
   it("returns live Premium card when web How-to-Say is blocked", async () => {
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
-    const app = createApp(config, database);
     const lookup = vi.fn();
-    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
-    app.decorate("howToSayService", { lookup });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(config, database, {
+      messageService: { practice: vi.fn(), opener: vi.fn() },
+      howToSayService: { lookup },
+      stt: stubStt(),
+    });
 
     const response = await app.inject({
       method: "POST",
@@ -125,7 +134,6 @@ describe("user routes", () => {
 
   it("records How-to-Say as billable usage without a Practice Turn", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
-    const app = createApp(config, database);
     const lookup = vi.fn().mockResolvedValue({
       query: "cheers",
       phrase_text: "Na zdravje!",
@@ -133,9 +141,11 @@ describe("user routes", () => {
       examples: ["Na zdravje! (Cheers!)"],
       card_html: "card",
     });
-    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
-    app.decorate("howToSayService", { lookup });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(config, database, {
+      messageService: { practice: vi.fn(), opener: vi.fn() },
+      howToSayService: { lookup },
+      stt: stubStt(),
+    });
     vi.spyOn(app.services.subscriptions, "assertCanPractice").mockResolvedValue(undefined);
     const recordBillableUsage = vi
       .spyOn(app.services.subscriptions, "recordBillableUsage")

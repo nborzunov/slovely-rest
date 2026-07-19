@@ -59,7 +59,7 @@ describe("STT evaluation", () => {
     });
     const service = new SttEvaluationService(
       config,
-      { query } as unknown as Store,
+      { query } as unknown as StorePort,
       directory,
       fetchMock,
     );

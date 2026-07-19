@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LifecycleService } from "../src/lifecycle-service.js";
 import type { PhraseService } from "../src/phrase-service.js";
 import type { FeatureRolloutService } from "../src/platform-services.js";
+import type { StorePort } from "../src/store.js";
 import { Store } from "../src/store.js";
 import type { SubscriptionService } from "../src/subscription-service.js";
 
@@ -11,9 +12,9 @@ describe("LifecycleService", () => {
     const morning = new Date("2026-03-15T09:00:00Z"); // 10:00 CET
     const appendHistory = vi.fn();
     const store = {
-      listLearnersForLifecycleEvaluation: vi.fn().mockResolvedValue([
-        { userId: 11, telegramId: 99, uiLang: "en" },
-      ]),
+      listLearnersForLifecycleEvaluation: vi
+        .fn()
+        .mockResolvedValue([{ userId: 11, telegramId: 99, uiLang: "en" }]),
       getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
       getLifecycleState: vi.fn().mockResolvedValue({
         day3CooldownUntil: null,
@@ -47,7 +48,7 @@ describe("LifecycleService", () => {
         retained: 4,
         rate: 0.4,
       }),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const phrases = {
       selectForLearner: vi.fn().mockResolvedValue({
         id: 9,
@@ -113,7 +114,7 @@ describe("LifecycleService", () => {
       }),
       appendHistory: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const phrases = {
       selectForLearner: vi.fn().mockResolvedValue({
         id: 10,
@@ -125,7 +126,9 @@ describe("LifecycleService", () => {
     const service = new LifecycleService(
       store,
       phrases,
-      { evaluate: vi.fn().mockResolvedValue({ enabled: false, reason: "rollout", bucket: 9500 }) } as never,
+      {
+        evaluate: vi.fn().mockResolvedValue({ enabled: false, reason: "rollout", bucket: 9500 }),
+      } as never,
       {
         assertCanPractice: vi.fn().mockResolvedValue(undefined),
         premiumCard: vi.fn().mockResolvedValue({ message: "Premium", checkoutUrl: null }),
@@ -168,7 +171,7 @@ describe("LifecycleService", () => {
       }),
       appendHistory: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const premiumCard = vi.fn().mockResolvedValue({
       message: "Continue with Premium",
       checkoutUrl: "https://checkout.example/x",
@@ -183,7 +186,9 @@ describe("LifecycleService", () => {
           examples: [],
         }),
       } as never,
-      { evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }) } as never,
+      {
+        evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }),
+      } as never,
       {
         assertCanPractice: vi.fn().mockRejectedValue(new Error("paywall")),
         premiumCard,
@@ -235,7 +240,7 @@ describe("LifecycleService", () => {
       }),
       appendHistory: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const premiumCard = vi.fn().mockResolvedValue({
       message: "Retention offer card",
       checkoutUrl: "https://checkout.test/offer",
@@ -250,7 +255,9 @@ describe("LifecycleService", () => {
     const service = new LifecycleService(
       store,
       { selectForLearner } as never,
-      { evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }) } as never,
+      {
+        evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }),
+      } as never,
       {
         assertCanPractice: vi.fn().mockRejectedValue(new Error("paywall")),
         premiumCard,

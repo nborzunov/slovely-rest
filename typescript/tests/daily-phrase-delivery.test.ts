@@ -58,7 +58,7 @@ describe("Daily Phrase delivery", () => {
       }),
       appendHistory,
       query,
-    } as unknown as Store;
+    } as unknown as StorePort;
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
@@ -110,7 +110,7 @@ describe("Daily Phrase delivery", () => {
   it("skips delivery outside the 10:00 Europe/Ljubljana window", async () => {
     const store = {
       listRecentlyActiveLearners: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const service = await PhraseService.create(
       config,
       store,

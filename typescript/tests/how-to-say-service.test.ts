@@ -34,7 +34,7 @@ describe("HowToSayService", () => {
       recordLearnerPhrase,
       appendHistory: vi.fn(),
       recordChatTurn: vi.fn(),
-    } as unknown as Store;
+    } as unknown as StorePort;
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         model: "provider/phrase",

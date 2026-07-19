@@ -27,7 +27,7 @@ import {
   type PracticeMilestone,
 } from "./practice-milestones.js";
 import { synthesizeSlovenian } from "./speech.js";
-import { parseLearnerMemory, type Store } from "./store.js";
+import { parseLearnerMemory, type StorePort } from "./store.js";
 import { displayTopic, topicDescription } from "./topics.js";
 
 const fluencyTipSchema = z
@@ -101,7 +101,7 @@ function correctionPrompt(
     text: string;
     correctionMode: string;
     inputSource: "text" | "voice";
-    settings: Awaited<ReturnType<Store["getSettings"]>>;
+    settings: Awaited<ReturnType<StorePort["getSettings"]>>;
     history: Array<{ role: string; content: string }>;
   },
 ): string {
@@ -155,7 +155,7 @@ const memoryUpdateSchema = z.object({
 function conversationPrompt(
   template: string,
   input: {
-    settings: Awaited<ReturnType<Store["getSettings"]>>;
+    settings: Awaited<ReturnType<StorePort["getSettings"]>>;
     history: Array<{ role: string; content: string }>;
     userMessage: string;
     encouragementAllowed: boolean;
@@ -219,7 +219,7 @@ function memoryExtractPrompt(
 
 function openerPrompt(
   template: string,
-  settings: Awaited<ReturnType<Store["getSettings"]>>,
+  settings: Awaited<ReturnType<StorePort["getSettings"]>>,
   learnerMemory: LearnerMemory,
 ): string {
   const topic = displayTopic(settings.topic, settings.sessionTopicText);
@@ -247,7 +247,7 @@ function normalizeCorrection(
 export class MessageService {
   private constructor(
     private readonly config: RestConfig,
-    private readonly store: Store,
+    private readonly store: StorePort,
     private readonly llm: OpenRouterGateway,
     private readonly prompts: Record<
       "conversation" | "correction" | "opener" | "memory_extract",
@@ -259,7 +259,7 @@ export class MessageService {
 
   static async create(
     config: RestConfig,
-    store: Store,
+    store: StorePort,
     promptsDirectory = "prompts",
     fetchImpl: typeof fetch = fetch,
     telemetry: LlmTelemetry = () => Promise.resolve(),
@@ -286,7 +286,7 @@ export class MessageService {
   private async presentCorrection(
     userId: number,
     raw: z.infer<typeof correctionSchema>,
-    settings: Awaited<ReturnType<Store["getSettings"]>>,
+    settings: Awaited<ReturnType<StorePort["getSettings"]>>,
     inputSource: "text" | "voice",
   ): Promise<{
     correction: PresentedCorrection | null;
@@ -481,12 +481,8 @@ export class MessageService {
       learnerMemory: LearnerMemory;
     }> = {
       practiceTurnCount: nextTurnCount,
-      ...(allowEncouragement || milestone !== null
-        ? { lastEncouragementTurn: nextTurnCount }
-        : {}),
-      ...(milestone
-        ? { celebratedMilestones: [...celebrated, milestone] }
-        : {}),
+      ...(allowEncouragement || milestone !== null ? { lastEncouragementTurn: nextTurnCount } : {}),
+      ...(milestone ? { celebratedMilestones: [...celebrated, milestone] } : {}),
     };
 
     if (correctionResult.error || !rawCorrection) {

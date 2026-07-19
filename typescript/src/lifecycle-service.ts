@@ -15,7 +15,7 @@ import {
 } from "./lifecycle-package.js";
 import { isDailyPhraseWindow, localDateInLjubljana, type PhraseService } from "./phrase-service.js";
 import type { FeatureRolloutService } from "./platform-services.js";
-import { parseLearnerMemory, type Store } from "./store.js";
+import { parseLearnerMemory, type StorePort } from "./store.js";
 import type { SubscriptionService } from "./subscription-service.js";
 
 const PROMPT_COPY: Record<
@@ -53,7 +53,7 @@ const PROMPT_COPY: Record<
 
 export class LifecycleService {
   constructor(
-    private readonly store: Store,
+    private readonly store: StorePort,
     private readonly phrases: PhraseService,
     private readonly rollouts: FeatureRolloutService,
     private readonly subscriptions: SubscriptionService,
@@ -114,8 +114,7 @@ export class LifecycleService {
     const memory = parseLearnerMemory(settings.learnerMemory);
     const day = lifecycleDayFromPromptType(decision.promptType);
     const outreachContext = formatLifecycleOutreachContext({ day, memory, now });
-    const forceGeneric =
-      decision.ignoreStaleChatTopics || !outreachUsesHistoryTopics(day);
+    const forceGeneric = decision.ignoreStaleChatTopics || !outreachUsesHistoryTopics(day);
 
     const existingPhrase = await this.store.getLearnerPhraseForLocalDate(userId, localDate);
     const phrase =

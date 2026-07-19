@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { loadConfig } from "../src/config.js";
 import { MessageService } from "../src/message-service.js";
-import type { Store } from "../src/store.js";
+import { createInMemoryStore } from "../testing/in-memory-store.js";
 
 function baseSettings(overrides: Record<string, unknown> = {}) {
   return {
@@ -67,75 +67,18 @@ function emptyMemoryUpdate() {
 }
 
 function createStore(initial = baseSettings()) {
-  const state = {
-    settings: { ...initial },
-    patterns: new Map<string, { occurrenceCount: number; firstExplanation: string | null }>(),
-  };
-  const store = {
-    getSettings: vi.fn(async () => ({ ...state.settings })),
-    getHistory: vi.fn().mockResolvedValue([]),
-    appendHistory: vi.fn().mockResolvedValue(undefined),
-    recordChatTurn: vi.fn().mockResolvedValue(1),
-    patchSettings: vi.fn(async (_userId: number, patch: Record<string, unknown>) => {
-      state.settings = { ...state.settings, ...patch };
-      return { ...state.settings };
-    }),
-    resetCorrectionGuidance: vi.fn(async () => {
-      state.settings = {
-        ...state.settings,
-        correctGuidanceShown: false,
-        repeatTipGuidanceShown: false,
-      };
-      return { ...state.settings };
-    }),
-    onPracticeTurnCompleted: vi.fn().mockResolvedValue(undefined),
-    resetConversation: vi.fn(async () => {
-      const memory = state.settings.learnerMemory as {
-        interests: string[];
-        goals: string[];
-        situations: string[];
-        personalFacts: string[];
-        openThreads: unknown[];
-      };
-      state.settings = {
-        ...state.settings,
-        topic: "everyday",
-        sessionTopicText: null,
-        awaitingTopicChangeOpener: true,
-        learnerMemory: { ...memory, openThreads: [] },
-      };
-      return { ...state.settings };
-    }),
-    getPatternOccurrence: vi.fn(async (userId: number, patternKey: string, kind: string) => {
-      return state.patterns.get(`${userId}:${kind}:${patternKey}`) ?? null;
-    }),
-    recordPatternOccurrence: vi.fn(
-      async (input: {
-        userId: number;
-        patternKey: string;
-        kind: string;
-        explanation: string;
-      }) => {
-        const key = `${input.userId}:${input.kind}:${input.patternKey}`;
-        const existing = state.patterns.get(key);
-        if (!existing) {
-          const created = {
-            occurrenceCount: 1,
-            firstExplanation: input.explanation || null,
-          };
-          state.patterns.set(key, created);
-          return created;
-        }
-        const updated = {
-          occurrenceCount: existing.occurrenceCount + 1,
-          firstExplanation: existing.firstExplanation ?? (input.explanation || null),
-        };
-        state.patterns.set(key, updated);
-        return updated;
-      },
-    ),
-  };
-  return { store: store as unknown as Store, state };
+  const { store, state } = createInMemoryStore(initial);
+  store.getSettings = vi.fn(store.getSettings);
+  store.getHistory = vi.fn(store.getHistory);
+  store.appendHistory = vi.fn(store.appendHistory);
+  store.recordChatTurn = vi.fn(store.recordChatTurn);
+  store.patchSettings = vi.fn(store.patchSettings);
+  store.resetCorrectionGuidance = vi.fn(store.resetCorrectionGuidance);
+  store.onPracticeTurnCompleted = vi.fn(store.onPracticeTurnCompleted);
+  store.resetConversation = vi.fn(store.resetConversation);
+  store.getPatternOccurrence = vi.fn(store.getPatternOccurrence);
+  store.recordPatternOccurrence = vi.fn(store.recordPatternOccurrence);
+  return { store, state };
 }
 
 describe("MessageService", () => {
@@ -145,8 +88,7 @@ describe("MessageService", () => {
       .mockResolvedValueOnce(new Response("correction unavailable", { status: 503 }))
       .mockResolvedValueOnce(llmText("Danes je res lepo. Kako pa si ti?"))
       .mockResolvedValueOnce(new Response("correction unavailable", { status: 503 }))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -172,7 +114,9 @@ describe("MessageService", () => {
       messages: Array<{ role: string; content: string }>;
     };
     expect(conversationRequest.messages[0]?.content).toContain("one concrete continuation hook");
-    expect(conversationRequest.messages[0]?.content).not.toMatch(/\{(?:topic|history|level|encouragement_policy)\}/);
+    expect(conversationRequest.messages[0]?.content).not.toMatch(
+      /\{(?:topic|history|level|encouragement_policy)\}/,
+    );
   });
 
   it("shows first-time correct guidance once, then suppresses correct text cards", async () => {
@@ -189,8 +133,7 @@ describe("MessageService", () => {
       .mockResolvedValueOnce(emptyMemoryUpdate())
       .mockResolvedValueOnce(llmJson(correctPayload))
       .mockResolvedValueOnce(llmText("Super. Kaj pa potem?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store, state } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -291,8 +234,7 @@ describe("MessageService", () => {
       .mockResolvedValueOnce(emptyMemoryUpdate())
       .mockResolvedValueOnce(llmJson(payload))
       .mockResolvedValueOnce(llmText("In potem?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store, state } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -433,8 +375,7 @@ describe("MessageService", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(llmJson(correctionPayload))
       .mockResolvedValueOnce(llmText("Super. Kakšno kavo imaš najraje?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -471,8 +412,7 @@ describe("MessageService", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(llmJson(correctionPayload))
       .mockResolvedValueOnce(llmText("Aha. Kam greš?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -505,8 +445,7 @@ describe("MessageService", () => {
         }),
       )
       .mockResolvedValueOnce(llmText("Živjo! Kako si?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store } = createStore(baseSettings({ awaitingTopicChangeOpener: true }));
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
@@ -522,7 +461,9 @@ describe("MessageService", () => {
   });
 
   it("builds a topic-aware opener prompt", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(llmText("Živjo! Kaj bi danes naročil?"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(llmText("Živjo! Kaj bi danes naročil?"));
     const { store } = createStore(
       baseSettings({
         topic: "food",
@@ -566,15 +507,16 @@ describe("MessageService", () => {
       .mockResolvedValueOnce(emptyMemoryUpdate())
       .mockResolvedValueOnce(llmJson(correctPayload))
       .mockResolvedValueOnce(llmText("In potem?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
     await service.practice(7, "Danes je lepo.", "comprehensive");
     const firstBody = fetchMock.mock.calls[1]?.[1]?.body;
     if (typeof firstBody !== "string") throw new Error("Expected conversation body");
-    expect(JSON.parse(firstBody).messages[0].content).toContain("MAY include at most one short earned encouragement");
+    expect(JSON.parse(firstBody).messages[0].content).toContain(
+      "MAY include at most one short earned encouragement",
+    );
 
     await service.practice(7, "Danes je lepo.", "comprehensive");
     const secondBody = fetchMock.mock.calls[4]?.[1]?.body;
@@ -592,9 +534,10 @@ describe("MessageService", () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(llmJson(correctPayload))
-      .mockResolvedValueOnce(llmText("Mimogrede — to je že tvoj petdeseti pogovorni odgovor. Kam greš?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate())
-      ;
+      .mockResolvedValueOnce(
+        llmText("Mimogrede — to je že tvoj petdeseti pogovorni odgovor. Kam greš?"),
+      )
+      .mockResolvedValueOnce(emptyMemoryUpdate());
     const { store, state } = createStore(
       baseSettings({
         practiceTurnCount: 49,
@@ -694,7 +637,9 @@ describe("MessageService", () => {
   });
 
   it("does not increment Practice Turn count for opener (non-practice)", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(llmText("Živjo! Kaj bi danes naročil?"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(llmText("Živjo! Kaj bi danes naročil?"));
     const { store, state } = createStore(baseSettings({ practiceTurnCount: 12, topic: "food" }));
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 

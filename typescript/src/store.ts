@@ -55,6 +55,11 @@ export function parseLearnerMemory(value: unknown): LearnerMemory {
   });
 }
 
+/** Public Store surface — Postgres and in-memory adapters satisfy this seam. */
+export type StorePort = {
+  [K in keyof Store as Store[K] extends (...args: never[]) => unknown ? K : never]: Store[K];
+};
+
 export class Store {
   constructor(
     private readonly db: NodePgDatabase,
@@ -431,9 +436,9 @@ export class Store {
     return rows[0] ?? null;
   }
 
-  async listRecentlyActiveLearners(now = new Date()): Promise<
-    Array<{ userId: number; telegramId: number; uiLang: string }>
-  > {
+  async listRecentlyActiveLearners(
+    now = new Date(),
+  ): Promise<Array<{ userId: number; telegramId: number; uiLang: string }>> {
     const result = await this.pool.query<{
       user_id: string;
       telegram_id: string;
