@@ -6,6 +6,12 @@ export const LIFECYCLE_FEATURE_KEY = "lifecycle_messaging";
 
 export type LifecyclePromptType = "day1" | "day2" | "day3" | "day7" | "day30";
 
+/** Domain outreach kind — Day 1 is Daily Continuation, not re-engagement. */
+export type LifecycleOutreachKind =
+  | "daily_continuation"
+  | "daily_phrase"
+  | "reengagement";
+
 export type LifecyclePromptsSent = Record<LifecyclePromptType, boolean>;
 
 export type LifecycleDecisionInput = {
@@ -22,6 +28,7 @@ export type LifecycleOutreachDecision = {
   kind: "outreach";
   inactivityDay: number;
   promptType: LifecyclePromptType;
+  outreachKind: LifecycleOutreachKind;
   packageType: "paired" | "phrase_only";
   phraseSilent: boolean;
   phraseIncludeTip: boolean;
@@ -82,6 +89,12 @@ function cooldownActive(until: Date | null, now: Date): boolean {
   return until !== null && until.getTime() > now.getTime();
 }
 
+function outreachKindFor(promptType: LifecyclePromptType): LifecycleOutreachKind {
+  if (promptType === "day1") return "daily_continuation";
+  if (promptType === "day2") return "daily_phrase";
+  return "reengagement";
+}
+
 function buildOutreach(
   inactivityDay: number,
   promptType: LifecyclePromptType,
@@ -93,6 +106,7 @@ function buildOutreach(
     kind: "outreach",
     inactivityDay,
     promptType,
+    outreachKind: outreachKindFor(promptType),
     packageType,
     phraseSilent: !phraseOnly,
     phraseIncludeTip: phraseOnly,
@@ -113,10 +127,12 @@ function holdoutPhraseOnly(
   const promptType: LifecyclePromptType =
     inactivityDay === 1 ? "day1" : inactivityDay === 2 ? "day2" : "day3";
   if (promptsSentThisEpisode[promptType]) return { kind: "none", reason: "already_sent" };
+  // Holdout keeps Daily Phrase-only behavior (no practice prompt / Premium card).
   return {
     ...buildOutreach(inactivityDay, "day2", true),
     inactivityDay,
     promptType,
+    outreachKind: "daily_phrase",
   };
 }
 

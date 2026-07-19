@@ -2,15 +2,37 @@ import crypto from "node:crypto";
 
 import type { Pool } from "pg";
 
+import { LocaleCatalog } from "./locale-catalog.js";
+
 export const FREE_TRIAL_BILLABLE_LIMIT = 10;
+
+export type RetentionOfferTrigger = "day_7" | "subscription_cancellation";
+
+export type SubscriptionTerm = "month" | "year";
 
 export type SubscriptionStripeConfig = {
   secretKey: string;
   webhookSecret: string;
   priceId: string;
+  yearlyPriceId?: string | undefined;
   successUrl: string;
   cancelUrl: string;
   checkoutFallbackUrl?: string | undefined;
+  retentionCouponId?: string | undefined;
+  monthlyRenewalPriceLabel?: string | undefined;
+  yearlyRenewalPriceLabel?: string | undefined;
+};
+
+export type RetentionOfferRecord = {
+  id: number;
+  userId: number;
+  trigger: RetentionOfferTrigger;
+  discountPercent: number;
+  eligibleUntil: Date;
+  exposedAt: Date | null;
+  redeemedAt: Date | null;
+  providerOfferId: string | null;
+  status: "issued" | "exposed" | "redeemed" | "expired";
 };
 
 export type PaywallPayload = {
@@ -18,9 +40,28 @@ export type PaywallPayload = {
   paywall: {
     message: string;
     checkout_url: string | null;
+    retention_offer?: {
+      trigger: RetentionOfferTrigger;
+      discount_percent: number;
+      eligible_until: string;
+      monthly_renewal_price_label: string;
+      yearly_renewal_price_label: string;
+    };
   };
   request_id?: string;
 };
+
+export type PremiumCard = {
+  message: string;
+  checkoutUrl: string | null;
+  retentionOffer?: PaywallPayload["paywall"]["retention_offer"];
+};
+
+export const RETENTION_OFFER_DISCOUNT_PERCENT = 20;
+export const RETENTION_OFFER_TTL_MS = 72 * 60 * 60 * 1000;
+
+const DEFAULT_MONTHLY_RENEWAL = "€9.99/month";
+const DEFAULT_YEARLY_RENEWAL = "€79/year";
 
 export class PaywallError extends Error {
   readonly statusCode = 403;
@@ -48,22 +89,44 @@ type StripeWebhookEvent = {
   };
 };
 
-const PREMIUM_CARD_BY_LANG: Record<string, string> = {
-  en: "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
-  sl: "✨ Nadaljuj s Premium\n\nPorabil si vseh 10 brezplačnih vaj. Naroči se, da lahko nadaljuješ klepet s Slovely.",
-  ru: "✨ Продолжить с Premium\n\nТы использовал все 10 бесплатных практических ходов. Оформи подписку, чтобы продолжить общение со Slovely.",
+type RetentionOfferRow = {
+  id: string;
+  user_id: string;
+  trigger: string;
+  discount_percent: number;
+  eligible_until: Date;
+  exposed_at: Date | null;
+  redeemed_at: Date | null;
+  provider_offer_id: string | null;
+  status: string;
 };
 
-function premiumCardMessage(uiLang: string): string {
-  return PREMIUM_CARD_BY_LANG[uiLang] ?? PREMIUM_CARD_BY_LANG.en!;
+function mapRetentionOffer(row: RetentionOfferRow): RetentionOfferRecord {
+  return {
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    trigger: row.trigger as RetentionOfferTrigger,
+    discountPercent: Number(row.discount_percent),
+    eligibleUntil: row.eligible_until,
+    exposedAt: row.exposed_at,
+    redeemedAt: row.redeemed_at,
+    providerOfferId: row.provider_offer_id,
+    status: row.status as RetentionOfferRecord["status"],
+  };
 }
 
 export class SubscriptionService {
+  private readonly locales: LocaleCatalog;
+
   constructor(
     private readonly pool: Pool,
     private readonly stripe: SubscriptionStripeConfig,
+    localesDir = "locales",
     private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.locales = new LocaleCatalog(localesDir);
+  }
 
   async isPremium(userId: number): Promise<boolean> {
     const result = await this.pool.query<{ count: string }>(
@@ -95,8 +158,82 @@ export class SubscriptionService {
     throw new PaywallError(await this.buildPaywallPayload(userId));
   }
 
+  async premiumCard(
+    userId: number,
+    options?: { retentionOfferTrigger?: RetentionOfferTrigger },
+  ): Promise<PremiumCard> {
+    if (options?.retentionOfferTrigger) {
+      await this.issueRetentionOffer(userId, options.retentionOfferTrigger);
+    }
+    const payload = await this.buildPaywallPayload(userId);
+    return {
+      message: payload.paywall.message,
+      checkoutUrl: payload.paywall.checkout_url,
+      ...(payload.paywall.retention_offer
+        ? { retentionOffer: payload.paywall.retention_offer }
+        : {}),
+    };
+  }
+
   async premiumCardText(userId: number): Promise<string> {
-    return premiumCardMessage(await this.getUiLang(userId));
+    return this.locales.t(await this.getUiLang(userId), "paywall.message");
+  }
+
+  async canReceiveRetentionOffer(userId: number): Promise<boolean> {
+    if (await this.isPremium(userId)) return false;
+    if (await this.hasRedeemedRetentionOffer(userId)) return false;
+    const usage = await this.getLifetimeBillableUsage(userId);
+    return usage >= FREE_TRIAL_BILLABLE_LIMIT;
+  }
+
+  async issueRetentionOffer(
+    userId: number,
+    trigger: RetentionOfferTrigger,
+  ): Promise<RetentionOfferRecord | null> {
+    if (!(await this.canReceiveRetentionOffer(userId))) return null;
+
+    const active = await this.getActiveRetentionOffer(userId);
+    if (active) {
+      await this.markRetentionOfferExposed(active.id);
+      return (await this.getActiveRetentionOffer(userId)) ?? active;
+    }
+
+    const eligibleUntil = new Date(this.now().getTime() + RETENTION_OFFER_TTL_MS);
+    const result = await this.pool.query<RetentionOfferRow>(
+      `INSERT INTO retention_offers (
+         user_id, trigger, discount_percent, eligible_until, exposed_at,
+         redeemed_at, provider_offer_id, status, created_at, updated_at
+       )
+       VALUES ($1, $2, $3, $4, NOW(), NULL, $5, 'exposed', NOW(), NOW())
+       RETURNING id, user_id, trigger, discount_percent, eligible_until, exposed_at,
+                 redeemed_at, provider_offer_id, status`,
+      [
+        userId,
+        trigger,
+        RETENTION_OFFER_DISCOUNT_PERCENT,
+        eligibleUntil,
+        this.stripe.retentionCouponId ?? null,
+      ],
+    );
+    const row = result.rows[0];
+    return row ? mapRetentionOffer(row) : null;
+  }
+
+  async getActiveRetentionOffer(userId: number): Promise<RetentionOfferRecord | null> {
+    const result = await this.pool.query<RetentionOfferRow>(
+      `SELECT id, user_id, trigger, discount_percent, eligible_until, exposed_at,
+              redeemed_at, provider_offer_id, status
+       FROM retention_offers
+       WHERE user_id = $1
+         AND redeemed_at IS NULL
+         AND eligible_until > $2
+         AND status IN ('issued', 'exposed')
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [userId, this.now()],
+    );
+    const row = result.rows[0];
+    return row ? mapRetentionOffer(row) : null;
   }
 
   async recordBillableUsage(
@@ -190,19 +327,34 @@ export class SubscriptionService {
     );
   }
 
-  async createCheckoutSession(userId: number): Promise<string | null> {
-    if (!this.stripe.secretKey || !this.stripe.priceId) {
+  async createCheckoutSession(
+    userId: number,
+    options?: { term?: SubscriptionTerm },
+  ): Promise<string | null> {
+    const term = options?.term ?? "month";
+    const priceId =
+      term === "year" ? (this.stripe.yearlyPriceId ?? this.stripe.priceId) : this.stripe.priceId;
+    if (!this.stripe.secretKey || !priceId) {
       return this.stripe.checkoutFallbackUrl ?? null;
     }
+    const activeOffer = await this.getActiveRetentionOffer(userId);
     const body = new URLSearchParams({
       mode: "subscription",
-      "line_items[0][price]": this.stripe.priceId,
+      "line_items[0][price]": priceId,
       "line_items[0][quantity]": "1",
       success_url: this.stripe.successUrl,
       cancel_url: this.stripe.cancelUrl,
       client_reference_id: String(userId),
       "metadata[user_id]": String(userId),
+      "metadata[subscription_term]": term,
     });
+    if (activeOffer) {
+      body.set("metadata[retention_offer_id]", String(activeOffer.id));
+      const couponId = activeOffer.providerOfferId ?? this.stripe.retentionCouponId;
+      if (couponId) {
+        body.set("discounts[0][coupon]", couponId);
+      }
+    }
     const response = await this.fetchImpl("https://api.stripe.com/v1/checkout/sessions", {
       method: "POST",
       headers: {
@@ -255,6 +407,54 @@ export class SubscriptionService {
     }
   }
 
+  private monthlyRenewalLabel(): string {
+    return this.stripe.monthlyRenewalPriceLabel ?? DEFAULT_MONTHLY_RENEWAL;
+  }
+
+  private yearlyRenewalLabel(): string {
+    return this.stripe.yearlyRenewalPriceLabel ?? DEFAULT_YEARLY_RENEWAL;
+  }
+
+  private async retentionCardText(userId: number): Promise<string> {
+    const template = this.locales.t(
+      await this.getUiLang(userId),
+      "paywall.retention_offer.message",
+    );
+    return template
+      .replaceAll("{monthly}", this.monthlyRenewalLabel())
+      .replaceAll("{yearly}", this.yearlyRenewalLabel());
+  }
+
+  private async hasRedeemedRetentionOffer(userId: number): Promise<boolean> {
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM retention_offers
+       WHERE user_id = $1 AND redeemed_at IS NOT NULL`,
+      [userId],
+    );
+    return Number(result.rows[0]?.count ?? 0) > 0;
+  }
+
+  private async markRetentionOfferExposed(offerId: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE retention_offers
+       SET status = 'exposed',
+           exposed_at = COALESCE(exposed_at, NOW()),
+           updated_at = NOW()
+       WHERE id = $1 AND redeemed_at IS NULL`,
+      [offerId],
+    );
+  }
+
+  private async markRetentionOfferRedeemed(offerId: number): Promise<void> {
+    await this.pool.query(
+      `UPDATE retention_offers
+       SET status = 'redeemed', redeemed_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND redeemed_at IS NULL`,
+      [offerId],
+    );
+  }
+
   private async getUiLang(userId: number): Promise<string> {
     const result = await this.pool.query<{ ui_lang: string }>(
       "SELECT ui_lang FROM user_settings WHERE user_id = $1",
@@ -264,7 +464,25 @@ export class SubscriptionService {
   }
 
   private async buildPaywallPayload(userId: number): Promise<PaywallPayload> {
-    const message = premiumCardMessage(await this.getUiLang(userId));
+    const activeOffer = await this.getActiveRetentionOffer(userId);
+    if (activeOffer) {
+      const message = await this.retentionCardText(userId);
+      return {
+        detail: message,
+        paywall: {
+          message,
+          checkout_url: await this.createCheckoutSession(userId),
+          retention_offer: {
+            trigger: activeOffer.trigger,
+            discount_percent: activeOffer.discountPercent,
+            eligible_until: activeOffer.eligibleUntil.toISOString(),
+            monthly_renewal_price_label: this.monthlyRenewalLabel(),
+            yearly_renewal_price_label: this.yearlyRenewalLabel(),
+          },
+        },
+      };
+    }
+    const message = await this.premiumCardText(userId);
     return {
       detail: message,
       paywall: {
@@ -291,6 +509,13 @@ export class SubscriptionService {
       status: subscription.status === "active" ? "active" : subscription.status,
       expiresAt: new Date(subscription.current_period_end * 1000),
     });
+    const offerId = Number(metadata.retention_offer_id);
+    if (Number.isFinite(offerId)) {
+      await this.markRetentionOfferRedeemed(offerId);
+    } else {
+      const active = await this.getActiveRetentionOffer(userId);
+      if (active) await this.markRetentionOfferRedeemed(active.id);
+    }
   }
 
   private async handleSubscriptionChanged(object: Record<string, unknown>): Promise<void> {

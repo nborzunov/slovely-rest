@@ -3,7 +3,11 @@ import {
   LIFECYCLE_FEATURE_KEY,
   type LifecycleOutreachDecision,
 } from "./lifecycle-decision.js";
-import { buildLifecyclePackage, persistLifecyclePackage } from "./lifecycle-package.js";
+import {
+  buildLifecyclePackage,
+  persistLifecyclePackage,
+  selectLifecyclePromptText,
+} from "./lifecycle-package.js";
 import { isDailyPhraseWindow, localDateInLjubljana, type PhraseService } from "./phrase-service.js";
 import type { FeatureRolloutService } from "./platform-services.js";
 import type { Store } from "./store.js";
@@ -107,19 +111,29 @@ export class LifecycleService {
       (await this.phrases.selectForLearner(userId, localDate, {
         forceGeneric: decision.ignoreStaleChatTopics,
       }));
-    const copy = PROMPT_COPY[decision.promptType];
-    const promptText = decision.allowYesterdayReference
-      ? copy.withYesterday
-      : decision.allowRecentContext
-        ? copy.withContext
-        : copy.fresh;
-    const premiumCardText = await this.subscriptions.premiumCardText(userId);
+
+    const history =
+      decision.allowRecentContext && !decision.ignoreStaleChatTopics
+        ? await this.store.getHistory(userId)
+        : [];
+    const promptText = selectLifecyclePromptText(
+      decision,
+      PROMPT_COPY[decision.promptType],
+      history.length > 0,
+    );
+    const premium =
+      decision.includePremiumCard && decision.promptType === "day7"
+        ? await this.subscriptions.premiumCard(userId, { retentionOfferTrigger: "day_7" })
+        : decision.includePremiumCard
+          ? await this.subscriptions.premiumCard(userId)
+          : { message: "", checkoutUrl: null as string | null };
     const pkg = buildLifecyclePackage(decision, {
       phraseText: phrase.phraseText,
       translation: phrase.translation ?? "",
       examples: (phrase.examples as string[] | null) ?? [],
       promptText,
-      premiumCardText,
+      premiumCardText: premium.message,
+      checkoutUrl: premium.checkoutUrl,
       uiLang,
       phraseId: phrase.id,
     });

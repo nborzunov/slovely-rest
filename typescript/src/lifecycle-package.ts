@@ -1,4 +1,8 @@
-import type { LifecycleOutreachDecision, LifecyclePromptType } from "./lifecycle-decision.js";
+import type {
+  LifecycleOutreachDecision,
+  LifecycleOutreachKind,
+  LifecyclePromptType,
+} from "./lifecycle-decision.js";
 import { formatDailyPhraseCard } from "./phrase-service.js";
 import type { Store } from "./store.js";
 
@@ -8,7 +12,9 @@ export type LifecyclePackageContent = {
   examples: string[];
   promptText: string;
   premiumCardText: string;
+  checkoutUrl: string | null;
   uiLang: string;
+  phraseId?: number;
 };
 
 export type LifecycleBubble = {
@@ -17,16 +23,18 @@ export type LifecycleBubble = {
   notify: boolean;
   modality: "text";
   phrase_id?: number;
+  checkout_url?: string | null;
 };
 
 export type LifecyclePackage = {
   modality: "text";
+  outreachKind: LifecycleOutreachKind;
   bubbles: LifecycleBubble[];
 };
 
 export function buildLifecyclePackage(
   decision: LifecycleOutreachDecision,
-  content: LifecyclePackageContent & { phraseId?: number },
+  content: LifecyclePackageContent,
 ): LifecyclePackage {
   const phraseBubble: LifecycleBubble = {
     kind: "phrase",
@@ -58,10 +66,11 @@ export function buildLifecyclePackage(
       text: content.premiumCardText,
       notify: false,
       modality: "text",
+      checkout_url: content.checkoutUrl,
     });
   }
 
-  return { modality: "text", bubbles };
+  return { modality: "text", outreachKind: decision.outreachKind, bubbles };
 }
 
 export async function persistLifecyclePackage(
@@ -107,3 +116,15 @@ export type RecordedLifecyclePackage = {
   bubbles: LifecycleBubble[];
   telegramDelivered: boolean;
 };
+
+/** Learner-facing prompt copy, choosing yesterday / recent-context / fresh variants. */
+export function selectLifecyclePromptText(
+  decision: LifecycleOutreachDecision,
+  copy: { withYesterday: string; withContext: string; fresh: string },
+  hasRecentHistory: boolean,
+): string {
+  if (decision.ignoreStaleChatTopics) return copy.fresh;
+  if (decision.allowYesterdayReference) return copy.withYesterday;
+  if (decision.allowRecentContext && hasRecentHistory) return copy.withContext;
+  return copy.fresh;
+}

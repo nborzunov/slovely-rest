@@ -13,13 +13,13 @@ function normalizeRestUrl(value: string): string {
   return url.toString().replace(/\/$/, "");
 }
 
-export async function triggerPhraseOfTheDay(
+export async function triggerLifecycleOutreach(
   environment: NodeJS.ProcessEnv = process.env,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const config = schema.parse(environment);
   const baseUrl = normalizeRestUrl(config.SLOVELY_REST_URL);
-  const response = await fetchImpl(`${baseUrl}/v1/admin/phrase-of-the-day/trigger`, {
+  const response = await fetchImpl(`${baseUrl}/v1/admin/outreach/trigger`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${config.ADMIN_REST_API_TOKEN}`,
@@ -28,7 +28,7 @@ export async function triggerPhraseOfTheDay(
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 500);
-    throw new Error(`Daily Phrase delivery failed (${response.status}): ${detail}`);
+    throw new Error(`Lifecycle outreach delivery failed (${response.status}): ${detail}`);
   }
   const result = z
     .object({
@@ -38,10 +38,13 @@ export async function triggerPhraseOfTheDay(
     })
     .parse(await response.json());
   process.stdout.write(
-    `Daily Phrase job ${result.status} (delivered=${result.delivered}, localDate=${result.localDate})\n`,
+    `Lifecycle outreach job ${result.status} (delivered=${result.delivered}, localDate=${result.localDate})\n`,
   );
 }
 
+/** @deprecated Prefer triggerLifecycleOutreach */
+export const triggerPhraseOfTheDay = triggerLifecycleOutreach;
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  await triggerPhraseOfTheDay();
+  await triggerLifecycleOutreach();
 }

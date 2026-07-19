@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { triggerPhraseOfTheDay } from "../src/phrase-cron.js";
+import { triggerLifecycleOutreach } from "../src/phrase-cron.js";
 
-describe("phrase cron", () => {
-  it("calls the secured Daily Phrase trigger and exits after success", async () => {
+describe("outreach cron", () => {
+  it("calls the secured outreach trigger and exits after success", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ status: "ok", delivered: 3, localDate: "2026-07-19" }), {
         status: 200,
@@ -12,7 +12,7 @@ describe("phrase cron", () => {
     );
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
-    await triggerPhraseOfTheDay(
+    await triggerLifecycleOutreach(
       {
         SLOVELY_REST_URL: "http://slovely-rest.railway.internal:8080/",
         ADMIN_REST_API_TOKEN: "admin-token",
@@ -21,28 +21,31 @@ describe("phrase cron", () => {
     );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      "http://slovely-rest.railway.internal:8080/v1/admin/phrase-of-the-day/trigger",
+      "http://slovely-rest.railway.internal:8080/v1/admin/outreach/trigger",
     );
     expect(fetchImpl.mock.calls[0]?.[1]).toEqual({
       method: "POST",
       headers: { authorization: "Bearer admin-token", accept: "application/json" },
     });
     expect(output).toHaveBeenCalledWith(
-      "Daily Phrase job ok (delivered=3, localDate=2026-07-19)\n",
+      "Lifecycle outreach job ok (delivered=3, localDate=2026-07-19)\n",
     );
     output.mockRestore();
   });
 
   it("normalizes bare Railway internal REST hostnames", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ status: "outside_window", delivered: 0, localDate: "2026-07-19" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
+      new Response(
+        JSON.stringify({ status: "outside_window", delivered: 0, localDate: "2026-07-19" }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      ),
     );
     const output = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
 
-    await triggerPhraseOfTheDay(
+    await triggerLifecycleOutreach(
       {
         SLOVELY_REST_URL: "slovely-rest.railway.internal",
         ADMIN_REST_API_TOKEN: "admin-token",
@@ -51,7 +54,7 @@ describe("phrase cron", () => {
     );
 
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
-      "http://slovely-rest.railway.internal:8080/v1/admin/phrase-of-the-day/trigger",
+      "http://slovely-rest.railway.internal:8080/v1/admin/outreach/trigger",
     );
     output.mockRestore();
   });
@@ -62,10 +65,10 @@ describe("phrase cron", () => {
       .mockResolvedValue(new Response("unauthorized", { status: 401 }));
 
     await expect(
-      triggerPhraseOfTheDay(
+      triggerLifecycleOutreach(
         { SLOVELY_REST_URL: "http://rest", ADMIN_REST_API_TOKEN: "wrong-token" },
         fetchImpl,
       ),
-    ).rejects.toThrow("Daily Phrase delivery failed (401)");
+    ).rejects.toThrow("Lifecycle outreach delivery failed (401)");
   });
 });

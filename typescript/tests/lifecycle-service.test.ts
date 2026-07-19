@@ -29,6 +29,7 @@ describe("LifecycleService", () => {
       }),
       lastCompletedPracticeAt: vi.fn(),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      getHistory: vi.fn().mockResolvedValue([{ role: "user", content: "Pozdravljeni" }]),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
         id: 5,
         userId: 11,
@@ -48,6 +49,7 @@ describe("LifecycleService", () => {
     } as unknown as Store;
     const phrases = {
       selectForLearner: vi.fn().mockResolvedValue({
+        id: 9,
         phraseText: "Se mi zdi.",
         translation: "It seems to me.",
         examples: ["Se mi zdi, da bo deževalo. (It seems it will rain.)"],
@@ -58,7 +60,7 @@ describe("LifecycleService", () => {
     } as unknown as FeatureRolloutService;
     const subscriptions = {
       assertCanPractice: vi.fn().mockResolvedValue(undefined),
-      premiumCardText: vi.fn().mockResolvedValue("Premium"),
+      premiumCard: vi.fn().mockResolvedValue({ message: "Premium", checkoutUrl: null }),
     } as unknown as SubscriptionService;
 
     const service = new LifecycleService(store, phrases, rollouts, subscriptions);
@@ -97,6 +99,7 @@ describe("LifecycleService", () => {
       }),
       lastCompletedPracticeAt: vi.fn(),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      getHistory: vi.fn().mockResolvedValue([]),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
         id: 6,
         userId: 11,
@@ -111,6 +114,7 @@ describe("LifecycleService", () => {
     } as unknown as Store;
     const phrases = {
       selectForLearner: vi.fn().mockResolvedValue({
+        id: 10,
         phraseText: "Se mi zdi.",
         translation: "It seems to me.",
         examples: [],
@@ -122,12 +126,147 @@ describe("LifecycleService", () => {
       { evaluate: vi.fn().mockResolvedValue({ enabled: false, reason: "rollout", bucket: 9500 }) } as never,
       {
         assertCanPractice: vi.fn().mockResolvedValue(undefined),
-        premiumCardText: vi.fn().mockResolvedValue("Premium"),
+        premiumCard: vi.fn().mockResolvedValue({ message: "Premium", checkoutUrl: null }),
       } as never,
     );
     await expect(service.deliverForLearner(11, "en", "2026-03-15", morning)).resolves.toBe(true);
     expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
       expect.objectContaining({ packageType: "phrase_only", promptType: "day1" }),
+    );
+  });
+
+  it("adds Premium card with checkout URL for quota-exhausted paired outreach", async () => {
+    const morning = new Date("2026-03-15T09:00:00Z");
+    const store = {
+      getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
+      getLifecycleState: vi.fn().mockResolvedValue({
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: {
+          day1: false,
+          day2: false,
+          day3: false,
+          day7: false,
+          day30: false,
+        },
+        lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
+      }),
+      lastCompletedPracticeAt: vi.fn(),
+      getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      getHistory: vi.fn().mockResolvedValue([]),
+      recordLifecyclePackage: vi.fn().mockResolvedValue({
+        id: 7,
+        userId: 11,
+        localDate: "2026-03-15",
+        promptType: "day1",
+        packageType: "paired",
+        bubbles: [],
+        telegramDelivered: false,
+      }),
+      appendHistory: vi.fn(),
+      markLifecyclePromptSent: vi.fn(),
+    } as unknown as Store;
+    const premiumCard = vi.fn().mockResolvedValue({
+      message: "Continue with Premium",
+      checkoutUrl: "https://checkout.example/x",
+    });
+    const service = new LifecycleService(
+      store,
+      {
+        selectForLearner: vi.fn().mockResolvedValue({
+          id: 11,
+          phraseText: "Se mi zdi.",
+          translation: "It seems to me.",
+          examples: [],
+        }),
+      } as never,
+      { evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }) } as never,
+      {
+        assertCanPractice: vi.fn().mockRejectedValue(new Error("paywall")),
+        premiumCard,
+      } as never,
+    );
+    await expect(service.deliverForLearner(11, "en", "2026-03-15", morning)).resolves.toBe(true);
+    expect(premiumCard).toHaveBeenCalledWith(11);
+    expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bubbles: expect.arrayContaining([
+          expect.objectContaining({
+            kind: "premium_card",
+            text: "Continue with Premium",
+            checkout_url: "https://checkout.example/x",
+          }),
+        ]),
+      }),
+    );
+  });
+
+  it("attaches a Retention Offer card on Day 7 when practice is unavailable", async () => {
+    const morning = new Date("2026-03-21T09:00:00Z"); // 10:00 CET, 7 days after practice
+    const store = {
+      getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
+      getLifecycleState: vi.fn().mockResolvedValue({
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: {
+          day1: false,
+          day2: false,
+          day3: false,
+          day7: false,
+          day30: false,
+        },
+        lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
+      }),
+      lastCompletedPracticeAt: vi.fn(),
+      getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      getHistory: vi.fn().mockResolvedValue([]),
+      recordLifecyclePackage: vi.fn().mockResolvedValue({
+        id: 9,
+        userId: 11,
+        localDate: "2026-03-21",
+        promptType: "day7",
+        packageType: "paired",
+        bubbles: [],
+        telegramDelivered: false,
+      }),
+      appendHistory: vi.fn(),
+      markLifecyclePromptSent: vi.fn(),
+    } as unknown as Store;
+    const premiumCard = vi.fn().mockResolvedValue({
+      message: "Retention offer card",
+      checkoutUrl: "https://checkout.test/offer",
+      retentionOffer: { trigger: "day_7", discount_percent: 20 },
+    });
+    const service = new LifecycleService(
+      store,
+      {
+        selectForLearner: vi.fn().mockResolvedValue({
+          id: 12,
+          phraseText: "Začniva znova.",
+          translation: "Let's start again.",
+          examples: [],
+        }),
+      } as never,
+      { evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }) } as never,
+      {
+        assertCanPractice: vi.fn().mockRejectedValue(new Error("paywall")),
+        premiumCard,
+      } as never,
+    );
+
+    await expect(service.deliverForLearner(11, "en", "2026-03-21", morning)).resolves.toBe(true);
+    expect(premiumCard).toHaveBeenCalledWith(11, { retentionOfferTrigger: "day_7" });
+    expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptType: "day7",
+        bubbles: expect.arrayContaining([
+          expect.objectContaining({
+            kind: "premium_card",
+            text: "Retention offer card",
+            checkout_url: "https://checkout.test/offer",
+          }),
+        ]),
+      }),
     );
   });
 });

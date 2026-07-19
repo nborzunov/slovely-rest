@@ -29,6 +29,7 @@ const content: LifecyclePackageContent = {
   examples: ["Začniva znova. (Let's start again.)"],
   promptText: "Bi nadaljevala najin pogovor?",
   premiumCardText: "✨ Continue with Premium\n\nSubscribe to keep chatting.",
+  checkoutUrl: "https://checkout.example/premium",
   uiLang: "en",
 };
 
@@ -122,6 +123,7 @@ describe("lifecycle packaging", () => {
       text: content.premiumCardText,
       notify: false,
       modality: "text",
+      checkout_url: "https://checkout.example/premium",
     });
   });
 
