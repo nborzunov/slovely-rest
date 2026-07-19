@@ -11,26 +11,33 @@ import type { SubscriptionService } from "./subscription-service.js";
 
 const PROMPT_COPY: Record<
   LifecycleOutreachDecision["promptType"],
-  { withContext: string; fresh: string }
+  { withYesterday: string; withContext: string; fresh: string }
 > = {
   day1: {
-    withContext: "Bi nadaljevala najin včerajšnji pogovor? Poskusi uporabiti današnjo frazo.",
+    withYesterday: "Bi nadaljevala najin včerajšnji pogovor? Poskusi uporabiti današnjo frazo.",
+    withContext: "Bi nadaljevala najin pogovor? Poskusi uporabiti današnjo frazo.",
     fresh: "Bi nadaljevala najin pogovor? Poskusi uporabiti današnjo frazo.",
   },
   day2: {
+    withYesterday: "",
     withContext: "",
     fresh: "",
   },
   day3: {
+    withYesterday: "Bi malo vadila? Lahko nadaljujeva tam, kjer sva ostala.",
     withContext: "Bi malo vadila? Lahko nadaljujeva tam, kjer sva ostala.",
     fresh: "Bi malo vadila? Začniva z nečim preprostim.",
   },
   day7: {
+    withYesterday: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
     withContext: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
     fresh: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
   },
   day30: {
-    withContext: "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+    withYesterday:
+      "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+    withContext:
+      "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
     fresh: "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
   },
 };
@@ -100,9 +107,12 @@ export class LifecycleService {
       (await this.phrases.selectForLearner(userId, localDate, {
         forceGeneric: decision.ignoreStaleChatTopics,
       }));
-    const promptText = decision.allowRecentContext
-      ? PROMPT_COPY[decision.promptType].withContext
-      : PROMPT_COPY[decision.promptType].fresh;
+    const copy = PROMPT_COPY[decision.promptType];
+    const promptText = decision.allowYesterdayReference
+      ? copy.withYesterday
+      : decision.allowRecentContext
+        ? copy.withContext
+        : copy.fresh;
     const premiumCardText = await this.subscriptions.premiumCardText(userId);
     const pkg = buildLifecyclePackage(decision, {
       phraseText: phrase.phraseText,

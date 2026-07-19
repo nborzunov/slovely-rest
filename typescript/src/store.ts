@@ -743,10 +743,6 @@ export class Store {
          SELECT 1 FROM practice_turns pt
          WHERE pt.user_id = u.id AND pt.status = 'completed' AND pt.completed_at IS NOT NULL
        )
-       OR EXISTS (
-         SELECT 1 FROM usage_events ue
-         WHERE ue.user_id = u.id AND ue.event_type IN ('message', 'voice_message')
-       )
        ORDER BY u.id`,
     );
     return result.rows.map((row) => ({
@@ -765,16 +761,7 @@ export class Store {
        LIMIT 1`,
       [userId],
     );
-    if (practice.rows[0]?.completed_at) return practice.rows[0].completed_at;
-    const usage = await this.pool.query<{ occurred_at: Date }>(
-      `SELECT occurred_at
-       FROM usage_events
-       WHERE user_id = $1 AND event_type IN ('message', 'voice_message')
-       ORDER BY occurred_at DESC
-       LIMIT 1`,
-      [userId],
-    );
-    return usage.rows[0]?.occurred_at ?? null;
+    return practice.rows[0]?.completed_at ?? null;
   }
 
   async thirtyDayPracticeRetention(now = new Date()): Promise<{
