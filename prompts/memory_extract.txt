@@ -1,0 +1,20 @@
+Extract durable Learner Memory updates from this Practice Turn.
+
+Rules:
+- Store only facts the learner explicitly stated in the learner message.
+- Never infer sensitive attributes, beliefs, diagnoses, identity, politics, health, or relationships.
+- Prefer durable facts over temporary details (mood, weather, one-off plans).
+- If the learner clearly corrects a prior fact, list the old fact in remove_personal_facts and the new one in personal_facts.
+- Open threads are unfinished conversational threads worth continuing later (short summaries).
+- If nothing durable was stated, return empty arrays.
+
+Current Learner Memory JSON:
+{current_memory}
+
+Recent conversation:
+{history}
+
+Learner just wrote:
+{user_message}
+
+Return JSON only.

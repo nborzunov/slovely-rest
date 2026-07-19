@@ -162,6 +162,23 @@ describe("SubscriptionService", () => {
     ]);
   });
 
+  it("records How-to-Say as billable usage without touching Practice Turn counters", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: "101" }] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+    });
+    await expect(service.recordBillableUsage(42, "how_to_say")).resolves.toBe(101);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO usage_events"), [
+      42,
+      "how_to_say",
+    ]);
+    expect(query.mock.calls[0]?.[0]).not.toMatch(/practice_turn_count/);
+  });
+
   it("grants a manual subscription with a stable provider id", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const service = new SubscriptionService({ query } as never, {

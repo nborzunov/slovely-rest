@@ -225,13 +225,18 @@ function memoryExtractPrompt(
 function openerPrompt(
   template: string,
   settings: Awaited<ReturnType<Store["getSettings"]>>,
+  learnerMemory: LearnerMemory,
 ): string {
   const topic = displayTopic(settings.topic, settings.sessionTopicText);
   return template
     .replaceAll("{level}", settings.level)
     .replaceAll("{topic}", topic)
     .replaceAll("{topic_description}", topicDescription(settings.topic, settings.sessionTopicText))
-    .replaceAll("{pronouns_instruction}", pronounsInstruction(settings.pronouns));
+    .replaceAll("{pronouns_instruction}", pronounsInstruction(settings.pronouns))
+    .replaceAll(
+      "{learner_memory}",
+      formatLearnerMemoryForPrompt(learnerMemory, { allowExplicitCallback: false }),
+    );
 }
 
 function normalizeCorrection(
@@ -553,12 +558,13 @@ export class MessageService {
     if (settings.awaitingTopicChangeOpener) {
       await this.store.patchSettings(userId, { awaitingTopicChangeOpener: false });
     }
+    const learnerMemory = parseLearnerMemory(settings.learnerMemory);
     const result = await this.llm.generate<string>({
       purpose: "conversation",
       messages: [
         {
           role: "system",
-          content: openerPrompt(this.prompts.opener, settings),
+          content: openerPrompt(this.prompts.opener, settings, learnerMemory),
         },
       ],
     });

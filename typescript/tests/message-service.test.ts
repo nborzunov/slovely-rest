@@ -434,7 +434,18 @@ describe("MessageService", () => {
 
   it("builds a topic-aware opener prompt", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(llmText("Živjo! Kaj bi danes naročil?"));
-    const { store } = createStore(baseSettings({ topic: "food" }));
+    const { store } = createStore(
+      baseSettings({
+        topic: "food",
+        learnerMemory: {
+          interests: ["cafes"],
+          goals: [],
+          situations: [],
+          personalFacts: [],
+          openThreads: [],
+        },
+      }),
+    );
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
     const response = await service.opener(11);
@@ -447,6 +458,9 @@ describe("MessageService", () => {
     const prompt = request.messages[0]?.content ?? "";
     expect(prompt).toContain("food, cafes");
     expect(prompt).toContain("Topic: food");
+    expect(prompt).toContain("cafes");
+    expect(prompt).toMatch(/silently/i);
+    expect(prompt).not.toMatch(/\{learner_memory\}/);
   });
 
   it("gates earned encouragement with a cooldown in the conversation prompt", async () => {
