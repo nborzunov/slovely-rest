@@ -48,6 +48,15 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     return result;
   });
 
+  app.post("/v1/me/how-to-say", { preHandler: userAuth }, async (request, reply) => {
+    const userId = requireUserId(request);
+    const body = z.object({ text: z.string().min(1).max(4000) }).parse(request.body);
+    if (!(await allowPracticeOrSendPaywall(app, userId, reply, request.id))) return;
+    const result = await app.howToSayService.lookup(userId, body.text);
+    await app.services.subscriptions.recordBillableUsage(userId, "how_to_say");
+    return result;
+  });
+
   app.post("/v1/me/messages/opener", { preHandler: userAuth }, async (request, reply) => {
     const userId = requireUserId(request);
     if (!(await allowPracticeOrSendPaywall(app, userId, reply, request.id))) return;

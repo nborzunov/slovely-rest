@@ -4,13 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Database } from "../src/database.js";
-import { PaywallError } from "../src/subscription-service.js";
+
+const PREMIUM_CARD_EN =
+  "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.";
 
 const config = loadConfig({
   DATABASE_URL: "postgresql://localhost/slovely",
   REST_API_TOKEN: "token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  SUBSCRIPTION_CHECKOUT_FALLBACK_URL: "https://checkout.test",
 });
 
 async function userToken(userId = 42) {
@@ -20,21 +23,23 @@ async function userToken(userId = 42) {
     .sign(new TextEncoder().encode(config.jwtSecret));
 }
 
+function exhaustedTrialPool(uiLang = "en") {
+  return {
+    query: vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ count: "0" }] })
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: uiLang }] }),
+  };
+}
+
 describe("user routes", () => {
-  it("returns paywall payload for authenticated web practice over quota", async () => {
-    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+  it("returns live Premium card paywall for authenticated web practice over quota", async () => {
+    const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
     const app = createApp(config, database);
-    app.decorate("messageService", {
-      practice: vi.fn(),
-      opener: vi.fn(),
-    });
+    const practice = vi.fn();
+    app.decorate("messageService", { practice, opener: vi.fn() });
     app.decorate("stt", { transcribe: vi.fn() });
-    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
-      new PaywallError({
-        detail: "Payment required",
-        paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
-      }),
-    );
 
     const response = await app.inject({
       method: "POST",
@@ -49,29 +54,19 @@ describe("user routes", () => {
 
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({
-      detail: "Payment required",
-      paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+      detail: PREMIUM_CARD_EN,
+      paywall: { message: PREMIUM_CARD_EN, checkout_url: "https://checkout.test" },
     });
+    expect(practice).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it("returns paywall payload when opener is requested without remaining practice turns", async () => {
-    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+  it("returns live Premium card when opener is requested without remaining practice turns", async () => {
+    const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
     const app = createApp(config, database);
     const opener = vi.fn();
     app.decorate("messageService", { practice: vi.fn(), opener });
     app.decorate("stt", { transcribe: vi.fn() });
-    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
-      new PaywallError({
-        detail:
-          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
-        paywall: {
-          message:
-            "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
-          checkout_url: "https://checkout.test",
-        },
-      }),
-    );
 
     const response = await app.inject({
       method: "POST",
@@ -81,11 +76,7 @@ describe("user routes", () => {
 
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({
-      paywall: {
-        message:
-          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
-        checkout_url: "https://checkout.test",
-      },
+      paywall: { message: PREMIUM_CARD_EN, checkout_url: "https://checkout.test" },
     });
     expect(opener).not.toHaveBeenCalled();
     await app.close();
@@ -105,6 +96,61 @@ describe("user routes", () => {
     });
 
     expect(response.statusCode).toBe(409);
+    await app.close();
+  });
+
+  it("returns live Premium card when web How-to-Say is blocked", async () => {
+    const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    const lookup = vi.fn();
+    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
+    app.decorate("howToSayService", { lookup });
+    app.decorate("stt", { transcribe: vi.fn() });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/me/how-to-say",
+      headers: { authorization: `Bearer ${await userToken()}` },
+      payload: { text: "how do you say cheers?" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      paywall: { message: PREMIUM_CARD_EN, checkout_url: "https://checkout.test" },
+    });
+    expect(lookup).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("records How-to-Say as billable usage without a Practice Turn", async () => {
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    const lookup = vi.fn().mockResolvedValue({
+      query: "cheers",
+      phrase_text: "Na zdravje!",
+      translation: "Cheers!",
+      examples: ["Na zdravje! (Cheers!)"],
+      card_html: "card",
+    });
+    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
+    app.decorate("howToSayService", { lookup });
+    app.decorate("stt", { transcribe: vi.fn() });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockResolvedValue(undefined);
+    const recordBillableUsage = vi
+      .spyOn(app.services.subscriptions, "recordBillableUsage")
+      .mockResolvedValue(55);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/me/how-to-say",
+      headers: { authorization: `Bearer ${await userToken()}` },
+      payload: { text: "cheers" },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ phrase_text: "Na zdravje!" });
+    expect(lookup).toHaveBeenCalledWith(42, "cheers");
+    expect(recordBillableUsage).toHaveBeenCalledWith(42, "how_to_say");
     await app.close();
   });
 });
