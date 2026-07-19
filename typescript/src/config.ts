@@ -41,7 +41,7 @@ const schema = z.object({
   ELEVENLABS_API_KEY: z.string().default(""),
   GEMINI_API_KEY: z.string().default(""),
   TTS_MODEL: z.string().default("gpt-4o-mini-tts"),
-  TTS_VOICE: z.string().default("alloy"),
+  TTS_VOICE: z.string().default("onyx"),
   TTS_TIMEOUT_SECONDS: z.coerce.number().positive().default(30),
   TELEGRAM_BOT_TOKEN: z.string().default(""),
   GOOGLE_CLIENT_ID: z.string().default(""),

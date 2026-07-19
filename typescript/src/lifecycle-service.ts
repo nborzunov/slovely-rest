@@ -23,9 +23,9 @@ const PROMPT_COPY: Record<
   { withYesterday: string; withContext: string; fresh: string }
 > = {
   day1: {
-    withYesterday: "Bi nadaljevala najin včerajšnji pogovor? Poskusi uporabiti današnjo frazo.",
-    withContext: "Bi nadaljevala najin pogovor? Poskusi uporabiti današnjo frazo.",
-    fresh: "Bi nadaljevala najin pogovor? Poskusi uporabiti današnjo frazo.",
+    withYesterday: "Želiš nadaljevati najin včerajšnji pogovor? Poskusi uporabiti današnjo frazo.",
+    withContext: "Želiš nadaljevati najin pogovor? Poskusi uporabiti današnjo frazo.",
+    fresh: "Želiš nadaljevati najin pogovor? Poskusi uporabiti današnjo frazo.",
   },
   day2: {
     withYesterday: "",
@@ -33,21 +33,21 @@ const PROMPT_COPY: Record<
     fresh: "",
   },
   day3: {
-    withYesterday: "Bi malo vadila? Lahko nadaljujeva tam, kjer sva ostala.",
-    withContext: "Bi malo vadila? Lahko nadaljujeva tam, kjer sva ostala.",
-    fresh: "Bi malo vadila? Začniva z nečim preprostim.",
+    withYesterday: "Želiš malo vaditi? Lahko nadaljujeva tam, kjer sva ostala.",
+    withContext: "Želiš malo vaditi? Lahko nadaljujeva tam, kjer sva ostala.",
+    fresh: "Želiš malo vaditi? Začniva z nečim preprostim.",
   },
   day7: {
-    withYesterday: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
-    withContext: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
-    fresh: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
+    withYesterday: "Želiš spet malo vaditi? Lahko začneva znova, brez pritiska.",
+    withContext: "Želiš spet malo vaditi? Lahko začneva znova, brez pritiska.",
+    fresh: "Želiš spet malo vaditi? Lahko začneva znova, brez pritiska.",
   },
   day30: {
     withYesterday:
-      "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+      "Dolgo sva bila stran — vesel sem, da si tukaj. Želiš začeti znova z nečim lahkim?",
     withContext:
-      "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
-    fresh: "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+      "Dolgo sva bila stran — vesel sem, da si tukaj. Želiš začeti znova z nečim lahkim?",
+    fresh: "Dolgo sva bila stran — vesel sem, da si tukaj. Želiš začeti znova z nečim lahkim?",
   },
 };
 

@@ -27,7 +27,7 @@ const content: LifecyclePackageContent = {
   phraseText: "Začeti znova",
   translation: "To start again",
   examples: ["Začniva znova. (Let's start again.)"],
-  promptText: "Bi nadaljevala najin pogovor?",
+  promptText: "Želiš nadaljevati najin pogovor?",
   premiumCardText: "✨ Continue with Premium\n\nSubscribe to keep chatting.",
   checkoutUrl: "https://checkout.example/premium",
   uiLang: "en",
@@ -62,7 +62,7 @@ describe("lifecycle packaging", () => {
       },
       {
         kind: "prompt",
-        text: "Bi nadaljevala najin pogovor?",
+        text: "Želiš nadaljevati najin pogovor?",
         notify: true,
         modality: "text",
       },

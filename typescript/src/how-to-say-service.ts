@@ -86,7 +86,7 @@ export class HowToSayService {
       phraseText: generated.value.phrase,
       translation: generated.value.translation,
       examples: generated.value.examples,
-      includeTip: true,
+      includeTip: false,
       uiLang: settings.uiLang,
       variant: "how_to_say",
     });

@@ -274,11 +274,13 @@ export function formatDailyPhraseCard(input: {
   uiLang: string;
   variant?: "daily" | "how_to_say";
 }): string {
-  const headings = input.variant === "how_to_say" ? HOW_TO_SAY_HEADINGS : DAILY_HEADINGS;
+  const variant = input.variant ?? "daily";
+  const headings = variant === "how_to_say" ? HOW_TO_SAY_HEADINGS : DAILY_HEADINGS;
   const heading = headings[input.uiLang] ?? headings.en;
   const exampleLabel = EXAMPLE_LABELS[input.uiLang] ?? EXAMPLE_LABELS.en;
   const tip = TIPS[input.uiLang] ?? TIPS.en;
-  const lines = [`🌟 <b>${heading}</b> 🌟`, "", `<i>${escapeHtml(input.phraseText)}</i>`];
+  const emblem = variant === "how_to_say" ? "💬" : "📅";
+  const lines = [`${emblem} <b>${heading}</b>`, "", `<i>${escapeHtml(input.phraseText)}</i>`];
   if (input.translation) lines.push("", `🇬🇧 ${escapeHtml(input.translation)}`);
   const example = input.examples[0];
   if (example) {

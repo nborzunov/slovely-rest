@@ -69,13 +69,14 @@ describe("HowToSayService", () => {
         phraseText: "Na zdravje!",
         translation: "Cheers! / Bless you!",
         examples: ["Na zdravje! (Cheers!)"],
-        includeTip: true,
+        includeTip: false,
         uiLang: "en",
         variant: "how_to_say",
       }),
     });
+    expect(result.card_html).toContain("💬");
     expect(result.card_html).toContain("How to say");
-    expect(result.card_html).toContain("Tip:");
+    expect(result.card_html).not.toContain("Tip:");
     expect(recordLearnerPhrase).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 11,
@@ -93,7 +94,7 @@ describe("HowToSayService", () => {
         phraseText: "Na zdravje!",
         translation: "На здоровье!",
         examples: ["Na zdravje! (На здоровье!)"],
-        includeTip: true,
+        includeTip: false,
         uiLang: "ru",
         variant: "how_to_say",
       }),

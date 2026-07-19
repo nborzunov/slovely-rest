@@ -138,7 +138,7 @@ describe("Daily Phrase delivery", () => {
         uiLang: "en",
       }),
     ).toBe(
-      "🌟 <b>Daily Phrase</b> 🌟\n\n<i>Kako si?</i>\n\n🇬🇧 How are you?\n\n<b>Example:</b>\n🔹 <b>Kako si danes?</b>\n<blockquote><i>How are you today?</i></blockquote>\n\n💡 <i>Tip: Try using this phrase in your chat today.</i>",
+      "📅 <b>Daily Phrase</b>\n\n<i>Kako si?</i>\n\n🇬🇧 How are you?\n\n<b>Example:</b>\n🔹 <b>Kako si danes?</b>\n<blockquote><i>How are you today?</i></blockquote>\n\n💡 <i>Tip: Try using this phrase in your chat today.</i>",
     );
   });
 
