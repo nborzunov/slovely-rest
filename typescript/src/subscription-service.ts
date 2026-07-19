@@ -101,11 +101,15 @@ type RetentionOfferRow = {
   status: string;
 };
 
-function mapRetentionOffer(row: RetentionOfferRow): RetentionOfferRecord {
+function mapRetentionOffer(row: RetentionOfferRow): RetentionOfferRecord | null {
+  const id = Number(row.id);
+  const userId = Number(row.user_id);
+  if (!Number.isFinite(id) || !Number.isFinite(userId)) return null;
+  if (row.trigger !== "day_7" && row.trigger !== "subscription_cancellation") return null;
   return {
-    id: Number(row.id),
-    userId: Number(row.user_id),
-    trigger: row.trigger as RetentionOfferTrigger,
+    id,
+    userId,
+    trigger: row.trigger,
     discountPercent: Number(row.discount_percent),
     eligibleUntil: row.eligible_until,
     exposedAt: row.exposed_at,
@@ -232,7 +236,7 @@ export class SubscriptionService {
        LIMIT 1`,
       [userId, this.now()],
     );
-    const row = result.rows[0];
+    const row = result?.rows[0];
     return row ? mapRetentionOffer(row) : null;
   }
 
@@ -460,7 +464,7 @@ export class SubscriptionService {
       "SELECT ui_lang FROM user_settings WHERE user_id = $1",
       [userId],
     );
-    return result.rows[0]?.ui_lang ?? "en";
+    return result?.rows[0]?.ui_lang ?? "en";
   }
 
   private async buildPaywallPayload(userId: number): Promise<PaywallPayload> {

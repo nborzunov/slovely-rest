@@ -305,7 +305,7 @@ describe("MessageService", () => {
     expect(state.patterns.get("7:mistake:case.locative_after_v_location")?.occurrenceCount).toBe(2);
   });
 
-  it("re-enables guidance after Day 30 return reset", async () => {
+  it("re-enables guidance after Day 30 return via onPracticeTurnCompleted", async () => {
     const correctPayload = {
       original: "Danes je lepo.",
       corrected: "Danes je lepo.",
@@ -316,16 +316,105 @@ describe("MessageService", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(llmJson(correctPayload))
       .mockResolvedValueOnce(llmText("Kam greš?"))
+      .mockResolvedValueOnce(emptyMemoryUpdate())
+      .mockResolvedValueOnce(llmJson(correctPayload))
+      .mockResolvedValueOnce(llmText("In potem?"))
       .mockResolvedValueOnce(emptyMemoryUpdate());
-    const { store } = createStore(
+    const { store, state } = createStore(
       baseSettings({ correctGuidanceShown: true, repeatTipGuidanceShown: true }),
     );
-    await store.resetCorrectionGuidance(7);
+    store.onPracticeTurnCompleted = vi.fn(async () => {
+      await store.resetCorrectionGuidance(7);
+    });
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const response = await service.practice(7, "Danes je lepo.", "comprehensive");
-    expect(response.correction_display).toBe("card");
-    expect(response.correction).not.toBeNull();
+    const first = await service.practice(7, "Danes je lepo.", "comprehensive");
+    expect(first.correction_display).toBe("none");
+    expect(store.onPracticeTurnCompleted).toHaveBeenCalled();
+    expect(state.settings.correctGuidanceShown).toBe(false);
+
+    const second = await service.practice(7, "Danes je lepo.", "comprehensive");
+    expect(second.correction_display).toBe("card");
+    expect(second.correction).not.toBeNull();
+  });
+
+  it("spaces fluency pattern explanations on 1, 3, 6, 10 with shorter later reminders", async () => {
+    const tip = {
+      span: "Naredim kavo",
+      suggestion: "Skuham kavo",
+      explanation:
+        "For coffee, Slovenian usually uses 'skuhati'. Native speakers rarely say narediti kavo.",
+      pattern: "skuhati kavo",
+    };
+    const payload = {
+      original: "Naredim kavo.",
+      corrected: "Skuham kavo.",
+      mistakes: [],
+      fluency_tip: tip,
+    };
+    const fetchMock = vi.fn<typeof fetch>();
+    for (let i = 0; i < 10; i += 1) {
+      fetchMock.mockResolvedValueOnce(llmJson(payload));
+      fetchMock.mockResolvedValueOnce(llmText("Kakšno kavo imaš najraje?"));
+      fetchMock.mockResolvedValueOnce(emptyMemoryUpdate());
+    }
+    const { store } = createStore(baseSettings({ repeatTipGuidanceShown: true }));
+    const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
+
+    const explanations: string[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const response = await service.practice(7, "Naredim kavo.", "comprehensive");
+      explanations.push(response.correction?.fluency_tip?.explanation ?? "");
+    }
+
+    expect(explanations[0]).toContain("For coffee, Slovenian usually uses 'skuhati'");
+    expect(explanations[1]).toBe("");
+    expect(explanations[2]).toBe("For coffee, Slovenian usually uses 'skuhati'.");
+    expect(explanations[3]).toBe("");
+    expect(explanations[4]).toBe("");
+    expect(explanations[5]).toBe("For coffee, Slovenian usually uses 'skuhati'.");
+    expect(explanations[6]).toBe("");
+    expect(explanations[7]).toBe("");
+    expect(explanations[8]).toBe("");
+    expect(explanations[9]).toBe("For coffee, Slovenian usually uses 'skuhati'.");
+  });
+
+  it("explains Correction Patterns again on the 10th spaced occurrence", async () => {
+    const mistake = {
+      span: "trgovina",
+      fix: "trgovini",
+      type: "case",
+      explanation:
+        "After v expressing location, use the locative form. This is a common pattern with place names and shops.",
+      severity: "critical" as const,
+      pattern: "case.locative_after_v_location",
+    };
+    const payload = {
+      original: "Grem v trgovina.",
+      corrected: "Grem v trgovini.",
+      mistakes: [mistake],
+      fluency_tip: null,
+    };
+    const fetchMock = vi.fn<typeof fetch>();
+    for (let i = 0; i < 10; i += 1) {
+      fetchMock.mockResolvedValueOnce(llmJson(payload));
+      fetchMock.mockResolvedValueOnce(llmText("Kaj boš kupil?"));
+      fetchMock.mockResolvedValueOnce(emptyMemoryUpdate());
+    }
+    const { store } = createStore(baseSettings({ repeatTipGuidanceShown: true }));
+    const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
+
+    const explanations: string[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const response = await service.practice(7, "Grem v trgovina.", "comprehensive");
+      explanations.push(response.correction?.mistakes?.[0]?.explanation ?? "");
+    }
+
+    expect(explanations[0]).toContain("After v expressing location");
+    expect(explanations[2]).toBe("After v expressing location, use the locative form.");
+    expect(explanations[5]).toBe("After v expressing location, use the locative form.");
+    expect(explanations[9]).toBe("After v expressing location, use the locative form.");
+    expect(explanations.filter((value) => value === "").length).toBe(6);
   });
 
   it("accepts and persists a fluency tip with the correction payload", async () => {

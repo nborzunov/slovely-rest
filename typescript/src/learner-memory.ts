@@ -55,21 +55,43 @@ export function mergeLearnerMemoryUpdate(
     ...current.personalFacts.filter((fact) => !remove.has(fact.trim().toLowerCase())),
     ...(update.personalFacts ?? []),
   ]);
-  return {
+  return compactLearnerMemory({
     interests: uniqTrimmed([...current.interests, ...(update.interests ?? [])]),
     goals: uniqTrimmed([...current.goals, ...(update.goals ?? [])]),
     situations: uniqTrimmed([...current.situations, ...(update.situations ?? [])]),
     personalFacts,
     openThreads: update.openThreads ?? current.openThreads,
-  };
+  });
 }
 
 export function clearOpenThreads(memory: LearnerMemory): LearnerMemory {
   return { ...memory, openThreads: [] };
 }
 
-export function hasOpenThread(memory: LearnerMemory): boolean {
-  return memory.openThreads.some((thread) => thread.summary.trim().length > 0);
+/** Keep Learner Memory compact beyond the recent history window. */
+export const LEARNER_MEMORY_LIST_CAP = 8;
+export const LEARNER_MEMORY_OPEN_THREAD_CAP = 3;
+
+function capList(values: readonly string[], max: number): string[] {
+  if (values.length <= max) return [...values];
+  return values.slice(values.length - max);
+}
+
+function capOpenThreads(threads: readonly OpenThread[], max: number): OpenThread[] {
+  if (threads.length <= max) return [...threads];
+  return [...threads]
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .slice(0, max);
+}
+
+export function compactLearnerMemory(memory: LearnerMemory): LearnerMemory {
+  return {
+    interests: capList(memory.interests, LEARNER_MEMORY_LIST_CAP),
+    goals: capList(memory.goals, LEARNER_MEMORY_LIST_CAP),
+    situations: capList(memory.situations, LEARNER_MEMORY_LIST_CAP),
+    personalFacts: capList(memory.personalFacts, LEARNER_MEMORY_LIST_CAP),
+    openThreads: capOpenThreads(memory.openThreads, LEARNER_MEMORY_OPEN_THREAD_CAP),
+  };
 }
 
 /** Open threads older than this are kept in memory but do not justify explicit callbacks. */

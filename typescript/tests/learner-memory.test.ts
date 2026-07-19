@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   clearOpenThreads,
+  compactLearnerMemory,
   emptyLearnerMemory,
   formatLearnerMemoryForPrompt,
   hasRecentOpenThread,
+  LEARNER_MEMORY_LIST_CAP,
   mergeLearnerMemoryUpdate,
   type LearnerMemory,
 } from "../src/learner-memory.js";
@@ -88,5 +90,23 @@ describe("Learner Memory", () => {
     };
     expect(hasRecentOpenThread(recent, now)).toBe(true);
     expect(hasRecentOpenThread(stale, now)).toBe(false);
+  });
+
+  it("keeps Learner Memory compact by capping durable lists and open threads", () => {
+    const bloated: LearnerMemory = {
+      interests: Array.from({ length: LEARNER_MEMORY_LIST_CAP + 3 }, (_, i) => `interest-${i}`),
+      goals: ["g1"],
+      situations: [],
+      personalFacts: Array.from({ length: LEARNER_MEMORY_LIST_CAP + 2 }, (_, i) => `fact-${i}`),
+      openThreads: Array.from({ length: 5 }, (_, i) => ({
+        summary: `thread-${i}`,
+        updatedAt: `2026-07-${String(i + 10).padStart(2, "0")}T10:00:00.000Z`,
+      })),
+    };
+    const compacted = compactLearnerMemory(bloated);
+    expect(compacted.interests).toHaveLength(LEARNER_MEMORY_LIST_CAP);
+    expect(compacted.personalFacts).toHaveLength(LEARNER_MEMORY_LIST_CAP);
+    expect(compacted.openThreads).toHaveLength(3);
+    expect(compacted.openThreads[0]?.summary).toBe("thread-4");
   });
 });

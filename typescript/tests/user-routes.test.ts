@@ -29,6 +29,7 @@ function exhaustedTrialPool(uiLang = "en") {
       .fn()
       .mockResolvedValueOnce({ rows: [{ count: "0" }] })
       .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ ui_lang: uiLang }] }),
   };
 }

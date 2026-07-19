@@ -1,26 +1,9 @@
-export type CorrectionDisplay = "card" | "none" | "transcription" | "unavailable";
+import type { components } from "./generated/api.js";
 
-export type PresentedMistake = {
-  span: string;
-  fix: string;
-  type: string;
-  explanation: string;
-  severity: "critical" | "minor";
-  pattern?: string | null;
-};
-
-export type PresentedFluencyTip = {
-  span: string;
-  suggestion: string;
-  explanation: string;
-  pattern?: string | null;
-} | null;
-
-export type PresentedCorrection = {
-  original: string;
-  corrected: string;
-  mistakes: PresentedMistake[];
-  fluency_tip: PresentedFluencyTip;
+export type CorrectionDisplay = components["schemas"]["MessageApiResponse"]["correction_display"];
+export type PresentedCorrection = components["schemas"]["CorrectionResult"] & {
+  mistakes: NonNullable<components["schemas"]["CorrectionResult"]["mistakes"]>;
+  fluency_tip: components["schemas"]["FluencyTip"] | null;
   show_repeat_tip: boolean;
 };
 
@@ -44,32 +27,19 @@ export function shortenExplanation(explanation: string): string {
   return `${first.slice(0, 117).trimEnd()}…`;
 }
 
-export function patternKeyForMistake(mistake: {
-  pattern?: string | null | undefined;
-  type: string;
-  span: string;
-}): string {
-  const explicit = mistake.pattern?.trim();
+export function patternKeyFor(
+  kind: "mistake" | "fluency",
+  input: { pattern?: string | null | undefined; type?: string; span: string },
+): string {
+  const explicit = input.pattern?.trim();
   if (explicit) return explicit;
-  return `${mistake.type}.${mistake.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
+  if (kind === "fluency") {
+    return `fluency.${input.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
+  }
+  return `${input.type ?? "other"}.${input.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
 }
 
-export function patternKeyForFluency(tip: {
-  pattern?: string | null | undefined;
-  span: string;
-  suggestion: string;
-}): string {
-  const explicit = tip.pattern?.trim();
-  if (explicit) return explicit;
-  return `fluency.${tip.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
-}
-
-export type PatternRecord = {
-  occurrenceCount: number;
-  firstExplanation: string | null;
-};
-
-export function presentMistakeExplanation(
+export function presentExplanation(
   occurrence: number,
   liveExplanation: string,
   storedFirstExplanation: string | null,
@@ -78,21 +48,4 @@ export function presentMistakeExplanation(
   if (occurrence === 1) return liveExplanation;
   const source = storedFirstExplanation?.trim() || liveExplanation;
   return shortenExplanation(source);
-}
-
-export function presentFluencyExplanation(
-  occurrence: number,
-  liveExplanation: string,
-  storedFirstExplanation: string | null,
-): string {
-  return presentMistakeExplanation(occurrence, liveExplanation, storedFirstExplanation);
-}
-
-/** Encouragement may appear when at least 10 turns since the last one (or never yet). */
-export function encouragementAllowed(
-  practiceTurnCount: number,
-  lastEncouragementTurn: number,
-): boolean {
-  if (lastEncouragementTurn <= 0) return practiceTurnCount >= 1;
-  return practiceTurnCount - lastEncouragementTurn >= 10;
 }

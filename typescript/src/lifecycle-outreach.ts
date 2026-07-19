@@ -3,8 +3,24 @@ import {
   hasRecentOpenThread,
   type LearnerMemory,
 } from "./learner-memory.js";
+import type { LifecyclePromptType } from "./lifecycle-decision.js";
 
 export type LifecycleOutreachDay = 1 | 2 | 3 | 7 | 30;
+
+export function lifecycleDayFromPromptType(promptType: LifecyclePromptType): LifecycleOutreachDay {
+  switch (promptType) {
+    case "day1":
+      return 1;
+    case "day2":
+      return 2;
+    case "day3":
+      return 3;
+    case "day7":
+      return 7;
+    case "day30":
+      return 30;
+  }
+}
 
 /** Day 7+ outreach ignores stale chat topics (and must not resurrect Learner Memory threads). */
 export function outreachUsesHistoryTopics(day: LifecycleOutreachDay): boolean {

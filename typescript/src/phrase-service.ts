@@ -81,7 +81,11 @@ export class PhraseService {
   async selectForLearner(
     userId: number,
     localDate: string,
-    options: { forceGeneric?: boolean; skipPersist?: boolean } = {},
+    options: {
+      forceGeneric?: boolean;
+      skipPersist?: boolean;
+      personalizationContext?: string;
+    } = {},
   ) {
     const settings =
       userId > 0
@@ -102,20 +106,28 @@ export class PhraseService {
       (history.length === 0 &&
         feedback.moreLikeThis.length === 0 &&
         feedback.notForMe.length === 0 &&
-        conversation.length === 0);
+        conversation.length === 0 &&
+        !options.personalizationContext);
 
     const historyText = history.length
       ? history.map((phrase) => `- ${phrase}`).join("\n")
       : "(No history)";
+    const personalization = options.forceGeneric
+      ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases. Ignore any stale chat topics or Learner Memory details."
+      : thinContext
+        ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases."
+        : [
+            "Personalize toward this learner's level and prior phrase feedback when helpful.",
+            options.personalizationContext
+              ? `Learner Memory / outreach context:\n${options.personalizationContext}`
+              : "",
+          ]
+            .filter(Boolean)
+            .join("\n");
     const generatePrompt = this.generatePrompt
       .replace("{history}", historyText)
       .replace("{level}", settings.level)
-      .replace(
-        "{personalization}",
-        thinContext
-          ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases."
-          : "Personalize toward this learner's level and prior phrase feedback when helpful.",
-      );
+      .replace("{personalization}", personalization);
     const candidates = await this.gateway.generate({
       purpose: "phrase",
       messages: [

@@ -280,6 +280,7 @@ describe("REST lifecycle", () => {
       .fn()
       .mockResolvedValueOnce({ rows: [{ count: "0" }] })
       .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ ui_lang: "en" }] });
     const database = { pool: { query }, db: {} } as unknown as Database;
     const blockedConfig = loadConfig({

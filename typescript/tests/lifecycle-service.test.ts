@@ -28,6 +28,7 @@ describe("LifecycleService", () => {
         lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
       }),
       lastCompletedPracticeAt: vi.fn(),
+      getSettings: vi.fn().mockResolvedValue({ learnerMemory: {} }),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue([{ role: "user", content: "Pozdravljeni" }]),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
@@ -98,6 +99,7 @@ describe("LifecycleService", () => {
         lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
       }),
       lastCompletedPracticeAt: vi.fn(),
+      getSettings: vi.fn().mockResolvedValue({ learnerMemory: {} }),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue([]),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
@@ -152,6 +154,7 @@ describe("LifecycleService", () => {
         lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
       }),
       lastCompletedPracticeAt: vi.fn(),
+      getSettings: vi.fn().mockResolvedValue({ learnerMemory: {} }),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue([]),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
@@ -220,6 +223,7 @@ describe("LifecycleService", () => {
       lastCompletedPracticeAt: vi.fn(),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
       getHistory: vi.fn().mockResolvedValue([]),
+      getSettings: vi.fn().mockResolvedValue({ learnerMemory: {} }),
       recordLifecyclePackage: vi.fn().mockResolvedValue({
         id: 9,
         userId: 11,
@@ -237,16 +241,15 @@ describe("LifecycleService", () => {
       checkoutUrl: "https://checkout.test/offer",
       retentionOffer: { trigger: "day_7", discount_percent: 20 },
     });
+    const selectForLearner = vi.fn().mockResolvedValue({
+      id: 12,
+      phraseText: "Začniva znova.",
+      translation: "Let's start again.",
+      examples: [],
+    });
     const service = new LifecycleService(
       store,
-      {
-        selectForLearner: vi.fn().mockResolvedValue({
-          id: 12,
-          phraseText: "Začniva znova.",
-          translation: "Let's start again.",
-          examples: [],
-        }),
-      } as never,
+      { selectForLearner } as never,
       { evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }) } as never,
       {
         assertCanPractice: vi.fn().mockRejectedValue(new Error("paywall")),
@@ -255,6 +258,11 @@ describe("LifecycleService", () => {
     );
 
     await expect(service.deliverForLearner(11, "en", "2026-03-21", morning)).resolves.toBe(true);
+    expect(selectForLearner).toHaveBeenCalledWith(
+      11,
+      "2026-03-21",
+      expect.objectContaining({ forceGeneric: true }),
+    );
     expect(premiumCard).toHaveBeenCalledWith(11, { retentionOfferTrigger: "day_7" });
     expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
       expect.objectContaining({

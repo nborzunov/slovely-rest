@@ -5,11 +5,8 @@ import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
 import {
-  encouragementAllowed,
-  patternKeyForFluency,
-  patternKeyForMistake,
-  presentFluencyExplanation,
-  presentMistakeExplanation,
+  patternKeyFor,
+  presentExplanation,
   type CorrectionDisplay,
   type PresentedCorrection,
 } from "./correction-presentation.js";
@@ -23,16 +20,14 @@ import {
 } from "./learner-memory.js";
 import { OpenRouterGateway } from "./openrouter.js";
 import {
-  milestoneConsumesEncouragement,
+  encouragementAllowed,
   milestonePromptInstruction,
   milestoneToCelebrate,
+  parseCelebratedMilestones,
+  type PracticeMilestone,
 } from "./practice-milestones.js";
 import { synthesizeSlovenian } from "./speech.js";
-import {
-  parseCelebratedMilestones,
-  parseLearnerMemory,
-  type Store,
-} from "./store.js";
+import { parseLearnerMemory, type Store } from "./store.js";
 import { displayTopic, topicDescription } from "./topics.js";
 
 const fluencyTipSchema = z
@@ -334,7 +329,7 @@ export class MessageService {
 
     const presentedMistakes = [];
     for (const mistake of mistakes) {
-      const patternKey = patternKeyForMistake(mistake);
+      const patternKey = patternKeyFor("mistake", mistake);
       const recorded = await this.store.recordPatternOccurrence({
         userId,
         patternKey,
@@ -344,7 +339,7 @@ export class MessageService {
       presentedMistakes.push({
         ...mistake,
         pattern: patternKey,
-        explanation: presentMistakeExplanation(
+        explanation: presentExplanation(
           recorded.occurrenceCount,
           mistake.explanation,
           recorded.firstExplanation,
@@ -354,7 +349,7 @@ export class MessageService {
 
     let presentedFluency: PresentedCorrection["fluency_tip"] = null;
     if (fluencyTip) {
-      const patternKey = patternKeyForFluency(fluencyTip);
+      const patternKey = patternKeyFor("fluency", fluencyTip);
       const recorded = await this.store.recordPatternOccurrence({
         userId,
         patternKey,
@@ -364,7 +359,7 @@ export class MessageService {
       presentedFluency = {
         ...fluencyTip,
         pattern: patternKey,
-        explanation: presentFluencyExplanation(
+        explanation: presentExplanation(
           recorded.occurrenceCount,
           fluencyTip.explanation,
           recorded.firstExplanation,
@@ -410,7 +405,7 @@ export class MessageService {
     const milestone = milestoneToCelebrate(nextTurnCount, celebrated);
     const milestoneInstruction = milestone ? milestonePromptInstruction(milestone) : null;
     const allowEncouragement =
-      !milestoneConsumesEncouragement(milestone) &&
+      milestone === null &&
       encouragementAllowed(nextTurnCount, settings.lastEncouragementTurn ?? 0);
     const allowMemoryCallback = allowExplicitMemoryCallback({
       memory: learnerMemory,
@@ -482,11 +477,11 @@ export class MessageService {
       repeatTipGuidanceShown: boolean;
       practiceTurnCount: number;
       lastEncouragementTurn: number;
-      celebratedMilestones: number[];
+      celebratedMilestones: PracticeMilestone[];
       learnerMemory: LearnerMemory;
     }> = {
       practiceTurnCount: nextTurnCount,
-      ...(allowEncouragement || milestoneConsumesEncouragement(milestone)
+      ...(allowEncouragement || milestone !== null
         ? { lastEncouragementTurn: nextTurnCount }
         : {}),
       ...(milestone

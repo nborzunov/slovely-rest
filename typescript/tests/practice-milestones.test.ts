@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  milestoneConsumesEncouragement,
+  encouragementAllowed,
   milestoneOrdinalSl,
   milestonePromptInstruction,
   milestoneToCelebrate,
@@ -20,6 +20,12 @@ describe("Practice Milestones", () => {
     expect(milestoneToCelebrate(100, [50])).toBe(100);
   });
 
+  it("catches up the smallest uncelebrated milestone when the counter is already past it", () => {
+    expect(milestoneToCelebrate(55, [])).toBe(50);
+    expect(milestoneToCelebrate(55, [50])).toBeNull();
+    expect(milestoneToCelebrate(250, [50, 100])).toBe(250);
+  });
+
   it("spells out ordinals for conversational learning text", () => {
     expect(milestoneOrdinalSl(50)).toBe("petdeseti");
     expect(milestoneOrdinalSl(100)).toBe("stoti");
@@ -29,8 +35,10 @@ describe("Practice Milestones", () => {
     expect(milestonePromptInstruction(100)).toMatch(/encouragement/i);
   });
 
-  it("treats milestone recognition as that turn's encouragement", () => {
-    expect(milestoneConsumesEncouragement(100)).toBe(true);
-    expect(milestoneConsumesEncouragement(null)).toBe(false);
+  it("gates earned encouragement with a cooldown and treats milestones as that turn's encouragement", () => {
+    expect(encouragementAllowed(1, 0)).toBe(true);
+    expect(encouragementAllowed(5, 1)).toBe(false);
+    expect(encouragementAllowed(11, 1)).toBe(true);
+    expect(milestoneToCelebrate(50, [])).not.toBeNull();
   });
 });

@@ -44,13 +44,6 @@ export function milestoneToCelebrate(
   return null;
 }
 
-/** A due Practice Milestone fills the encouragement slot for that turn. */
-export function milestoneConsumesEncouragement(
-  milestone: PracticeMilestone | null,
-): boolean {
-  return milestone !== null;
-}
-
 /** Encouragement may appear when at least 10 turns since the last one (or never yet). */
 export function encouragementAllowed(
   practiceTurnCount: number,

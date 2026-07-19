@@ -4,13 +4,18 @@ import {
   type LifecycleOutreachDecision,
 } from "./lifecycle-decision.js";
 import {
+  formatLifecycleOutreachContext,
+  lifecycleDayFromPromptType,
+  outreachUsesHistoryTopics,
+} from "./lifecycle-outreach.js";
+import {
   buildLifecyclePackage,
   persistLifecyclePackage,
   selectLifecyclePromptText,
 } from "./lifecycle-package.js";
 import { isDailyPhraseWindow, localDateInLjubljana, type PhraseService } from "./phrase-service.js";
 import type { FeatureRolloutService } from "./platform-services.js";
-import type { Store } from "./store.js";
+import { parseLearnerMemory, type Store } from "./store.js";
 import type { SubscriptionService } from "./subscription-service.js";
 
 const PROMPT_COPY: Record<
@@ -105,11 +110,19 @@ export class LifecycleService {
     });
     if (decision.kind !== "outreach") return false;
 
+    const settings = await this.store.getSettings(userId);
+    const memory = parseLearnerMemory(settings.learnerMemory);
+    const day = lifecycleDayFromPromptType(decision.promptType);
+    const outreachContext = formatLifecycleOutreachContext({ day, memory, now });
+    const forceGeneric =
+      decision.ignoreStaleChatTopics || !outreachUsesHistoryTopics(day);
+
     const existingPhrase = await this.store.getLearnerPhraseForLocalDate(userId, localDate);
     const phrase =
       existingPhrase ??
       (await this.phrases.selectForLearner(userId, localDate, {
-        forceGeneric: decision.ignoreStaleChatTopics,
+        forceGeneric,
+        ...(forceGeneric ? {} : { personalizationContext: outreachContext }),
       }));
 
     const history =
