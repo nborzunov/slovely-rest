@@ -15,6 +15,7 @@ Rules:
 {pronouns_instruction}
 - Classify each mistake severity as "critical" (blocks understanding or changes meaning) or "minor" (grammar/agreement/word choice that does not block comprehension).
 - Mistake types: case, agreement, word_choice, aspect, verb_form, preposition, calque, spelling, word_order, phrasing, conversation_flow, register, punctuation, other.
+- Every mistake MUST include a stable Correction Pattern identifier in "pattern": a precise reusable rule such as "case.locative_after_v_location", "case.genitive_after_brez", "agreement.past_participle_with_feminine_speaker", "word_order.clitic_in_second_position", or "aspect.completed_action_requires_perfective". Do not use a bare type like "case" alone. Reuse the same pattern id when the underlying rule repeats across different sentences.
 
 Fluency tip rules (separate from mistakes):
 - A fluency tip is NOT a mistake. Do not put fluency tips in the mistakes array.
@@ -50,7 +51,8 @@ Return JSON matching this schema:
       "fix": "corrected form",
       "type": "case|agreement|...",
       "explanation": "clear explanation in {explanation_lang}",
-      "severity": "critical|minor"
+      "severity": "critical|minor",
+      "pattern": "type.precise_reusable_rule"
     }}
   ],
   "fluency_tip": null

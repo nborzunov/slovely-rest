@@ -4,6 +4,7 @@ export type CorrectionMistake = {
   type: string;
   explanation: string;
   severity: "critical" | "minor";
+  pattern?: string | null | undefined;
 };
 
 export type FluencyTip = {
