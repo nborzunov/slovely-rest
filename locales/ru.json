@@ -84,6 +84,8 @@
   "access.rate_limit_long": "Ты достиг лимита {count} сообщений за {days} дн. Продолжить можно в {reset}.",
   "paywall.message": "✨ Продолжить с Premium\n\nТы использовал все 10 бесплатных практических ходов. Оформи подписку, чтобы продолжить общение со Slovely.",
   "paywall.subscribe_button": "Продолжить с Premium",
+  "paywall.retention_offer.message": "✨ Вернись с Premium\n\n20% скидка на первый месяц; далее {monthly}.\nИли 20% на первый год; далее {yearly}.\nПредложение действует 72 часа.",
+  "paywall.retention_offer.subscribe_button": "Получить 20% скидку",
   "topics.everyday": "Повседневный разговор",
   "topics.shopping": "Покупки и дела",
   "topics.housing": "Дом и жильё",

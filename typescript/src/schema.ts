@@ -118,6 +118,24 @@ export const subscriptions = pgTable(
   (table) => [index("idx_subscriptions_user_status").on(table.userId, table.status)],
 );
 
+export const retentionOffers = pgTable(
+  "retention_offers",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    trigger: text("trigger").notNull(),
+    discountPercent: integer("discount_percent").notNull(),
+    eligibleUntil: timestamptz("eligible_until").notNull(),
+    exposedAt: timestamptz("exposed_at"),
+    redeemedAt: timestamptz("redeemed_at"),
+    providerOfferId: text("provider_offer_id"),
+    status: text("status").notNull(),
+    createdAt: timestamptz("created_at").notNull(),
+    updatedAt: timestamptz("updated_at").notNull(),
+  },
+  (table) => [index("idx_retention_offers_user_status").on(table.userId, table.status)],
+);
+
 export const integrationErrors = pgTable("integration_errors", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   userId: bigint("user_id", { mode: "number" }),

@@ -1,4 +1,6 @@
 {
   "paywall.message": "✨ Nadaljuj s Premium\n\nPorabil si vseh 10 brezplačnih vaj. Naroči se, da lahko nadaljuješ klepet s Slovely.",
-  "paywall.subscribe_button": "Nadaljuj s Premium"
+  "paywall.subscribe_button": "Nadaljuj s Premium",
+  "paywall.retention_offer.message": "✨ Vrni se s Premium\n\n20 % popusta na prvi mesec; nato {monthly}.\nAli 20 % na prvo leto; nato {yearly}.\nPonudba velja 72 ur.",
+  "paywall.retention_offer.subscribe_button": "Izkoristi 20 % popusta"
 }

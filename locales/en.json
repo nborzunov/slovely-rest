@@ -84,6 +84,8 @@
   "access.rate_limit_long": "You've reached the limit of {count} messages per {days} days. You can continue at {reset}.",
   "paywall.message": "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
   "paywall.subscribe_button": "Continue with Premium",
+  "paywall.retention_offer.message": "✨ Come back with Premium\n\n20% off your first month; then {monthly}.\nOr 20% off your first year; then {yearly}.\nOffer ends in 72 hours.",
+  "paywall.retention_offer.subscribe_button": "Claim 20% off",
   "topics.everyday": "Everyday chat",
   "topics.shopping": "Shopping & errands",
   "topics.housing": "Home & housing",

@@ -516,9 +516,6 @@ export class SubscriptionService {
     const offerId = Number(metadata.retention_offer_id);
     if (Number.isFinite(offerId)) {
       await this.markRetentionOfferRedeemed(offerId);
-    } else {
-      const active = await this.getActiveRetentionOffer(userId);
-      if (active) await this.markRetentionOfferRedeemed(active.id);
     }
   }
 
