@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { LifecycleService } from "../src/lifecycle-service.js";
+import type { PhraseService } from "../src/phrase-service.js";
+import type { FeatureRolloutService } from "../src/platform-services.js";
+import { Store } from "../src/store.js";
+import type { SubscriptionService } from "../src/subscription-service.js";
+
+describe("LifecycleService", () => {
+  it("persists a paired package once for treatment learners and records retention-friendly state", async () => {
+    const morning = new Date("2026-03-15T09:00:00Z"); // 10:00 CET
+    const appendHistory = vi.fn();
+    const store = {
+      listLearnersForLifecycleEvaluation: vi.fn().mockResolvedValue([
+        { userId: 11, telegramId: 99, uiLang: "en" },
+      ]),
+      getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
+      getLifecycleState: vi.fn().mockResolvedValue({
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: {
+          day1: false,
+          day2: false,
+          day3: false,
+          day7: false,
+          day30: false,
+        },
+        lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
+      }),
+      lastCompletedPracticeAt: vi.fn(),
+      getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      recordLifecyclePackage: vi.fn().mockResolvedValue({
+        id: 5,
+        userId: 11,
+        localDate: "2026-03-15",
+        promptType: "day1",
+        packageType: "paired",
+        bubbles: [],
+        telegramDelivered: false,
+      }),
+      appendHistory,
+      markLifecyclePromptSent: vi.fn(),
+      thirtyDayPracticeRetention: vi.fn().mockResolvedValue({
+        eligible: 10,
+        retained: 4,
+        rate: 0.4,
+      }),
+    } as unknown as Store;
+    const phrases = {
+      selectForLearner: vi.fn().mockResolvedValue({
+        phraseText: "Se mi zdi.",
+        translation: "It seems to me.",
+        examples: ["Se mi zdi, da bo deževalo. (It seems it will rain.)"],
+      }),
+    } as unknown as PhraseService;
+    const rollouts = {
+      evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }),
+    } as unknown as FeatureRolloutService;
+    const subscriptions = {
+      assertCanPractice: vi.fn().mockResolvedValue(undefined),
+      premiumCardText: vi.fn().mockResolvedValue("Premium"),
+    } as unknown as SubscriptionService;
+
+    const service = new LifecycleService(store, phrases, rollouts, subscriptions);
+    await expect(service.deliverMorningOutreach(morning)).resolves.toEqual({
+      status: "ok",
+      delivered: 1,
+      localDate: "2026-03-15",
+    });
+    expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 11,
+        promptType: "day1",
+        packageType: "paired",
+      }),
+    );
+    expect(appendHistory).toHaveBeenCalled();
+    expect(store.markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
+    expect(rollouts.evaluate).toHaveBeenCalledWith(11, "lifecycle_messaging");
+  });
+
+  it("keeps holdout learners on phrase-only packages", async () => {
+    const morning = new Date("2026-03-15T09:00:00Z");
+    const store = {
+      getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
+      getLifecycleState: vi.fn().mockResolvedValue({
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: {
+          day1: false,
+          day2: false,
+          day3: false,
+          day7: false,
+          day30: false,
+        },
+        lastPracticeAt: new Date("2026-03-14T09:00:00Z"),
+      }),
+      lastCompletedPracticeAt: vi.fn(),
+      getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
+      recordLifecyclePackage: vi.fn().mockResolvedValue({
+        id: 6,
+        userId: 11,
+        localDate: "2026-03-15",
+        promptType: "day1",
+        packageType: "phrase_only",
+        bubbles: [],
+        telegramDelivered: false,
+      }),
+      appendHistory: vi.fn(),
+      markLifecyclePromptSent: vi.fn(),
+    } as unknown as Store;
+    const phrases = {
+      selectForLearner: vi.fn().mockResolvedValue({
+        phraseText: "Se mi zdi.",
+        translation: "It seems to me.",
+        examples: [],
+      }),
+    } as unknown as PhraseService;
+    const service = new LifecycleService(
+      store,
+      phrases,
+      { evaluate: vi.fn().mockResolvedValue({ enabled: false, reason: "rollout", bucket: 9500 }) } as never,
+      {
+        assertCanPractice: vi.fn().mockResolvedValue(undefined),
+        premiumCardText: vi.fn().mockResolvedValue("Premium"),
+      } as never,
+    );
+    await expect(service.deliverForLearner(11, "en", "2026-03-15", morning)).resolves.toBe(true);
+    expect(store.recordLifecyclePackage).toHaveBeenCalledWith(
+      expect.objectContaining({ packageType: "phrase_only", promptType: "day1" }),
+    );
+  });
+});
+
+describe("thirty-day practice retention plumbing", () => {
+  it("maps cohort SQL counts into an operator-facing retention rate", async () => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [{ eligible: "20", retained: "8" }],
+    });
+    const result = await Store.prototype.thirtyDayPracticeRetention.call(
+      { pool: { query } },
+      new Date("2026-07-19T10:00:00Z"),
+    );
+    expect(result).toEqual({ eligible: 20, retained: 8, rate: 0.4 });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+});

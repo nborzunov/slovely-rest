@@ -1,0 +1,123 @@
+import {
+  decideLifecycleOutreach,
+  LIFECYCLE_FEATURE_KEY,
+  type LifecycleOutreachDecision,
+} from "./lifecycle-decision.js";
+import { buildLifecyclePackage, persistLifecyclePackage } from "./lifecycle-package.js";
+import { isDailyPhraseWindow, localDateInLjubljana, type PhraseService } from "./phrase-service.js";
+import type { FeatureRolloutService } from "./platform-services.js";
+import type { Store } from "./store.js";
+import type { SubscriptionService } from "./subscription-service.js";
+
+const PROMPT_COPY: Record<
+  LifecycleOutreachDecision["promptType"],
+  { withContext: string; fresh: string }
+> = {
+  day1: {
+    withContext: "Bi nadaljevala najin včerajšnji pogovor? Poskusi uporabiti današnjo frazo.",
+    fresh: "Bi nadaljevala najin pogovor? Poskusi uporabiti današnjo frazo.",
+  },
+  day2: {
+    withContext: "",
+    fresh: "",
+  },
+  day3: {
+    withContext: "Bi malo vadila? Lahko nadaljujeva tam, kjer sva ostala.",
+    fresh: "Bi malo vadila? Začniva z nečim preprostim.",
+  },
+  day7: {
+    withContext: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
+    fresh: "Bi spet malo vadila? Lahko začneva znova, brez pritiska.",
+  },
+  day30: {
+    withContext: "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+    fresh: "Dolgo sva bila stran — vesela sem, da si tukaj. Bi začeli znova z nečim lahkim?",
+  },
+};
+
+export class LifecycleService {
+  constructor(
+    private readonly store: Store,
+    private readonly phrases: PhraseService,
+    private readonly rollouts: FeatureRolloutService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
+
+  async deliverMorningOutreach(now = new Date()) {
+    if (!isDailyPhraseWindow(now)) {
+      return {
+        status: "outside_window" as const,
+        delivered: 0,
+        localDate: localDateInLjubljana(now),
+      };
+    }
+    const localDate = localDateInLjubljana(now);
+    const learners = await this.store.listLearnersForLifecycleEvaluation();
+    let delivered = 0;
+    for (const learner of learners) {
+      const created = await this.deliverForLearner(learner.userId, learner.uiLang, localDate, now);
+      if (created) delivered += 1;
+    }
+    return { status: "ok" as const, delivered, localDate };
+  }
+
+  async deliverForLearner(
+    userId: number,
+    uiLang: string,
+    localDate: string,
+    now = new Date(),
+  ): Promise<boolean> {
+    const existing = await this.store.getLifecyclePackageForLocalDate(userId, localDate);
+    if (existing) return false;
+
+    const state = await this.store.getLifecycleState(userId);
+    const lastPracticeAt =
+      state.lastPracticeAt ?? (await this.store.lastCompletedPracticeAt(userId));
+    if (!lastPracticeAt) return false;
+
+    const rollout = await this.rollouts.evaluate(userId, LIFECYCLE_FEATURE_KEY);
+    let practiceAvailable = true;
+    try {
+      await this.subscriptions.assertCanPractice(userId);
+    } catch {
+      practiceAvailable = false;
+    }
+
+    const decision = decideLifecycleOutreach({
+      now,
+      lastPracticeAt,
+      inTreatment: rollout.enabled,
+      practiceAvailable,
+      day3CooldownUntil: state.day3CooldownUntil,
+      day7CooldownUntil: state.day7CooldownUntil,
+      promptsSentThisEpisode: state.promptsSentThisEpisode,
+    });
+    if (decision.kind !== "outreach") return false;
+
+    const existingPhrase = await this.store.getLearnerPhraseForLocalDate(userId, localDate);
+    const phrase =
+      existingPhrase ??
+      (await this.phrases.selectForLearner(userId, localDate, {
+        forceGeneric: decision.ignoreStaleChatTopics,
+      }));
+    const promptText = decision.allowRecentContext
+      ? PROMPT_COPY[decision.promptType].withContext
+      : PROMPT_COPY[decision.promptType].fresh;
+    const premiumCardText = await this.subscriptions.premiumCardText(userId);
+    const pkg = buildLifecyclePackage(decision, {
+      phraseText: phrase.phraseText,
+      translation: phrase.translation ?? "",
+      examples: (phrase.examples as string[] | null) ?? [],
+      promptText,
+      premiumCardText,
+      uiLang,
+    });
+    const result = await persistLifecyclePackage(this.store, {
+      userId,
+      localDate,
+      decision,
+      pkg,
+    });
+    return result.created;
+  }
+}

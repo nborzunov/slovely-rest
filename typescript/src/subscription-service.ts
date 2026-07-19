@@ -82,7 +82,7 @@ export class SubscriptionService {
       `SELECT COUNT(*)::text AS count
        FROM usage_events
        WHERE user_id = $1
-         AND event_type IN ('message', 'voice_message')`,
+         AND event_type IN ('message', 'voice_message', 'how_to_say')`,
       [userId],
     );
     return Number(result.rows[0]?.count ?? 0);
@@ -95,9 +95,13 @@ export class SubscriptionService {
     throw new PaywallError(await this.buildPaywallPayload(userId));
   }
 
+  async premiumCardText(userId: number): Promise<string> {
+    return premiumCardMessage(await this.getUiLang(userId));
+  }
+
   async recordBillableUsage(
     userId: number,
-    eventType: "message" | "voice_message",
+    eventType: "message" | "voice_message" | "how_to_say",
   ): Promise<number> {
     const result = await this.pool.query<{ id: string }>(
       `INSERT INTO usage_events (user_id, event_type, occurred_at)

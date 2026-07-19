@@ -106,19 +106,21 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
-  it("preserves phrase-of-the-day wire names for Telegram broadcasts", async () => {
+  it("preserves per-learner Daily Phrase wire names for Telegram deliveries", async () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);
-    vi.spyOn(app.store, "pendingPhrase").mockResolvedValue({
-      id: 7,
-      phraseText: "Se mi zdi.",
-      translation: "It seems to me.",
-      examples: ["Se mi zdi, da bo deževalo. (It seems to me that it will rain.)"],
-      dateSent: new Date("2026-07-16T07:00:00Z"),
-      usefulCount: 0,
-      notUsefulCount: 0,
-      telegramBroadcasted: false,
-    });
+    vi.spyOn(app.store, "listPendingLifecyclePackages").mockResolvedValue([]);
+    vi.spyOn(app.store, "listPendingLearnerPhrases").mockResolvedValue([
+      {
+        id: 7,
+        userId: 11,
+        telegramId: 99,
+        phraseText: "Se mi zdi.",
+        translation: "It seems to me.",
+        examples: ["Se mi zdi, da bo deževalo. (It seems to me that it will rain.)"],
+        uiLang: "en",
+      },
+    ]);
     const response = await app.inject({
       method: "GET",
       url: "/v1/admin/phrase-of-the-day/pending-broadcast",
@@ -126,11 +128,19 @@ describe("REST lifecycle", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
-      phrase_text: "Se mi zdi.",
-      translation: "It seems to me.",
-      telegram_broadcasted: false,
+      deliveries: [
+        {
+          id: 7,
+          user_id: 11,
+          telegram_id: 99,
+          phrase_text: "Se mi zdi.",
+          translation: "It seems to me.",
+          ui_lang: "en",
+        },
+      ],
     });
-    expect(response.json()).not.toHaveProperty("phraseText");
+    expect(response.json().deliveries[0]).toHaveProperty("card_html");
+    expect(response.json().deliveries[0]).not.toHaveProperty("phraseText");
     await app.close();
   });
 
@@ -159,6 +169,11 @@ describe("REST lifecycle", () => {
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);
     vi.spyOn(app.services.runtimeConfig, "get").mockResolvedValue("false");
+    vi.spyOn(app.store, "thirtyDayPracticeRetention").mockResolvedValue({
+      eligible: 20,
+      retained: 8,
+      rate: 0.4,
+    });
     const query = vi.spyOn(app.store, "query");
     query
       .mockResolvedValueOnce({
@@ -192,7 +207,21 @@ describe("REST lifecycle", () => {
       new_users_7d: 4,
       messages_today: 11,
       usage_mix: { voice: 6 },
-      product_metrics: { completed_practices_7d: 7, integration_errors_24h: 2 },
+      retention: [
+        {
+          metric_key: "thirty_day_practice_retention",
+          eligible: 20,
+          retained: 8,
+          rate: 0.4,
+        },
+      ],
+      product_metrics: {
+        completed_practices_7d: 7,
+        integration_errors_24h: 2,
+        thirty_day_practice_retention_eligible: 20,
+        thirty_day_practice_retention_retained: 8,
+        thirty_day_practice_retention_rate: 0.4,
+      },
       bot_private: false,
     });
     await app.close();
@@ -248,6 +277,37 @@ describe("REST lifecycle", () => {
       paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
     });
     expect(opener).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("returns paywall payload when service How-to-Say is blocked", async () => {
+    const { PaywallError } = await import("../src/subscription-service.js");
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database);
+    const lookup = vi.fn();
+    app.decorate("messageService", { practice: vi.fn(), opener: vi.fn() });
+    app.decorate("howToSayService", { lookup });
+    app.decorate("stt", { transcribe: vi.fn() });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
+      new PaywallError({
+        detail: "Payment required",
+        paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+      }),
+    );
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/how-to-say?user_id=42",
+      headers: { authorization: "Bearer token" },
+      payload: { text: "cheers" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      detail: "Payment required",
+      paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+    });
+    expect(lookup).not.toHaveBeenCalled();
     await app.close();
   });
 });

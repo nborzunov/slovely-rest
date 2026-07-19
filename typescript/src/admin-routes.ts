@@ -108,6 +108,7 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
       ),
     ]);
     const row = summary.rows[0];
+    const retention = await app.store.thirtyDayPracticeRetention();
     return {
       dau: Number(row?.dau ?? 0),
       wau: Number(row?.wau ?? 0),
@@ -117,10 +118,20 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
       messages_today: Number(row?.messages_today ?? 0),
       settings_distributions: {},
       usage_mix: Object.fromEntries(usage.rows.map((item) => [item.input_source, item.count])),
-      retention: [],
+      retention: [
+        {
+          metric_key: "thirty_day_practice_retention",
+          eligible: retention.eligible,
+          retained: retention.retained,
+          rate: retention.rate,
+        },
+      ],
       product_metrics: {
         completed_practices_7d: Number(row?.completed_practices_7d ?? 0),
         integration_errors_24h: Number(row?.errors_24h ?? 0),
+        thirty_day_practice_retention_eligible: retention.eligible,
+        thirty_day_practice_retention_retained: retention.retained,
+        thirty_day_practice_retention_rate: retention.rate,
       },
       bot_private:
         (await app.services.runtimeConfig.get(
@@ -426,9 +437,22 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
       await app.store.query("SELECT * FROM phrase_of_the_day ORDER BY date_sent DESC, id DESC")
     ).rows,
   }));
-  app.post("/v1/admin/phrase-of-the-day/trigger", { preHandler: admin }, () =>
-    app.phraseService.generate(),
-  );
+  app.post("/v1/admin/phrase-of-the-day/trigger", { preHandler: admin }, async (request) => {
+    const query = z.object({ force: z.coerce.boolean().optional() }).parse(request.query ?? {});
+    if (query.force === true) {
+      if (!app.phraseService) {
+        throw Object.assign(new Error("Phrase service unavailable"), { statusCode: 503 });
+      }
+      return app.phraseService.deliverDailyPhrases(new Date(), { force: true });
+    }
+    if (app.lifecycleService) {
+      return app.lifecycleService.deliverMorningOutreach(new Date());
+    }
+    if (!app.phraseService) {
+      throw Object.assign(new Error("Phrase service unavailable"), { statusCode: 503 });
+    }
+    return app.phraseService.deliverDailyPhrases(new Date());
+  });
   app.post(
     "/v1/admin/stt-reports/:report_id/process",
     { preHandler: admin },

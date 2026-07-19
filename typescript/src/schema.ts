@@ -43,7 +43,29 @@ export const userSettings = pgTable("user_settings", {
   sessionTopicText: text("session_topic_text"),
   pendingAction: text("pending_action"),
   awaitingTopicChangeOpener: boolean("awaiting_topic_change_opener").notNull().default(false),
+  correctGuidanceShown: boolean("correct_guidance_shown").notNull().default(false),
+  repeatTipGuidanceShown: boolean("repeat_tip_guidance_shown").notNull().default(false),
+  practiceTurnCount: integer("practice_turn_count").notNull().default(0),
+  lastEncouragementTurn: integer("last_encouragement_turn").notNull().default(0),
+  learnerMemory: jsonb("learner_memory").notNull().default({}),
+  celebratedMilestones: jsonb("celebrated_milestones").notNull().default([]),
 });
+
+export const learnerPatternOccurrences = pgTable(
+  "learner_pattern_occurrences",
+  {
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    patternKey: text("pattern_key").notNull(),
+    kind: text("kind").notNull(),
+    occurrenceCount: integer("occurrence_count").notNull().default(0),
+    firstExplanation: text("first_explanation"),
+    updatedAt: timestamptz("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.patternKey, table.kind] }),
+    index("idx_learner_pattern_user").on(table.userId),
+  ],
+);
 
 export const conversationHistory = pgTable(
   "conversation_history",
@@ -152,6 +174,58 @@ export const phraseOfTheDay = pgTable("phrase_of_the_day", {
   notUsefulCount: integer("not_useful_count").notNull().default(0),
   telegramBroadcasted: boolean("telegram_broadcasted").notNull().default(false),
 });
+
+export const learnerDailyPhrases = pgTable(
+  "learner_daily_phrases",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    phraseText: text("phrase_text").notNull(),
+    translation: text("translation"),
+    examples: jsonb("examples"),
+    feedback: text("feedback"),
+    telegramDelivered: boolean("telegram_delivered").notNull().default(false),
+    localDate: text("local_date").notNull(),
+    source: text("source").notNull().default("daily"),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [
+    unique().on(table.userId, table.phraseText),
+    index("idx_learner_daily_phrases_pending").on(table.telegramDelivered),
+  ],
+);
+
+export const learnerLifecycleState = pgTable("learner_lifecycle_state", {
+  userId: bigint("user_id", { mode: "number" }).primaryKey(),
+  day3CooldownUntil: timestamptz("day3_cooldown_until"),
+  day7CooldownUntil: timestamptz("day7_cooldown_until"),
+  day1Sent: boolean("day1_sent").notNull().default(false),
+  day2Sent: boolean("day2_sent").notNull().default(false),
+  day3Sent: boolean("day3_sent").notNull().default(false),
+  day7Sent: boolean("day7_sent").notNull().default(false),
+  day30Sent: boolean("day30_sent").notNull().default(false),
+  lastPracticeAt: timestamptz("last_practice_at"),
+  updatedAt: timestamptz("updated_at").notNull(),
+});
+
+export const lifecycleOutreachPackages = pgTable(
+  "lifecycle_outreach_packages",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: bigint("user_id", { mode: "number" }).notNull(),
+    localDate: text("local_date").notNull(),
+    promptType: text("prompt_type").notNull(),
+    packageType: text("package_type").notNull(),
+    bubbles: jsonb("bubbles").notNull(),
+    ignoreStaleChatTopics: boolean("ignore_stale_chat_topics").notNull().default(false),
+    telegramDelivered: boolean("telegram_delivered").notNull().default(false),
+    createdAt: timestamptz("created_at").notNull(),
+  },
+  (table) => [
+    unique().on(table.userId, table.localDate),
+    index("idx_lifecycle_packages_pending").on(table.telegramDelivered),
+  ],
+);
 
 export const userIdentities = pgTable(
   "user_identities",

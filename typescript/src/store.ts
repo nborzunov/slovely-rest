@@ -3,14 +3,59 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
 import {
+  clearOpenThreads,
+  emptyLearnerMemory,
+  type LearnerMemory,
+} from "./learner-memory.js";
+import {
+  emptyPromptsSent,
+  endInactivityEpisodeOnPracticeTurn,
+  type LifecyclePromptType,
+  type LifecyclePromptsSent,
+} from "./lifecycle-decision.js";
+import type { LifecycleBubble } from "./lifecycle-package.js";
+import {
   chatTurns,
   conversationHistory,
+  learnerDailyPhrases,
+  learnerLifecycleState,
+  learnerPatternOccurrences,
+  lifecycleOutreachPackages,
   phraseOfTheDay,
   userIdentities,
   users,
   userSettings,
   voiceReplyTranscriptions,
 } from "./schema.js";
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string");
+}
+
+export function parseLearnerMemory(value: unknown): LearnerMemory {
+  if (!value || typeof value !== "object") return emptyLearnerMemory();
+  const record = value as Record<string, unknown>;
+  const openThreadsRaw = Array.isArray(record.openThreads) ? record.openThreads : [];
+  return {
+    interests: asStringArray(record.interests),
+    goals: asStringArray(record.goals),
+    situations: asStringArray(record.situations),
+    personalFacts: asStringArray(record.personalFacts),
+    openThreads: openThreadsRaw
+      .filter((item): item is { summary: string; updatedAt: string } => {
+        if (!item || typeof item !== "object") return false;
+        const thread = item as Record<string, unknown>;
+        return typeof thread.summary === "string" && typeof thread.updatedAt === "string";
+      })
+      .map((thread) => ({ summary: thread.summary, updatedAt: thread.updatedAt })),
+  };
+}
+
+export function parseCelebratedMilestones(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is number => typeof item === "number" && Number.isFinite(item));
+}
 
 export class Store {
   constructor(
@@ -97,6 +142,12 @@ export class Store {
   async resetConversation(userId: number) {
     return this.db.transaction(async (tx) => {
       await tx.delete(conversationHistory).where(eq(conversationHistory.userId, userId));
+      const current = await tx
+        .select({ learnerMemory: userSettings.learnerMemory })
+        .from(userSettings)
+        .where(eq(userSettings.userId, userId))
+        .limit(1);
+      const memory = clearOpenThreads(parseLearnerMemory(current[0]?.learnerMemory));
       const rows = await tx
         .update(userSettings)
         .set({
@@ -104,11 +155,101 @@ export class Store {
           sessionTopicText: null,
           pendingAction: null,
           awaitingTopicChangeOpener: true,
+          learnerMemory: memory,
         })
         .where(eq(userSettings.userId, userId))
         .returning();
       return rows[0] ?? this.getSettings(userId);
     });
+  }
+
+  learnerMemoryFromSettings(
+    settings: Awaited<ReturnType<Store["getSettings"]>>,
+  ): LearnerMemory {
+    return parseLearnerMemory(settings.learnerMemory);
+  }
+
+  celebratedMilestonesFromSettings(
+    settings: Awaited<ReturnType<Store["getSettings"]>>,
+  ): number[] {
+    return parseCelebratedMilestones(settings.celebratedMilestones);
+  }
+
+  /** Re-enable first-time correction guidance after a Day 30 return. */
+  async resetCorrectionGuidance(userId: number) {
+    return this.patchSettings(userId, {
+      correctGuidanceShown: false,
+      repeatTipGuidanceShown: false,
+    });
+  }
+
+  async getPatternOccurrence(
+    userId: number,
+    patternKey: string,
+    kind: "mistake" | "fluency",
+  ): Promise<{ occurrenceCount: number; firstExplanation: string | null } | null> {
+    const rows = await this.db
+      .select({
+        occurrenceCount: learnerPatternOccurrences.occurrenceCount,
+        firstExplanation: learnerPatternOccurrences.firstExplanation,
+      })
+      .from(learnerPatternOccurrences)
+      .where(
+        and(
+          eq(learnerPatternOccurrences.userId, userId),
+          eq(learnerPatternOccurrences.patternKey, patternKey),
+          eq(learnerPatternOccurrences.kind, kind),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async recordPatternOccurrence(input: {
+    userId: number;
+    patternKey: string;
+    kind: "mistake" | "fluency";
+    explanation: string;
+  }): Promise<{ occurrenceCount: number; firstExplanation: string | null }> {
+    const existing = await this.getPatternOccurrence(input.userId, input.patternKey, input.kind);
+    if (!existing) {
+      const rows = await this.db
+        .insert(learnerPatternOccurrences)
+        .values({
+          userId: input.userId,
+          patternKey: input.patternKey,
+          kind: input.kind,
+          occurrenceCount: 1,
+          firstExplanation: input.explanation || null,
+          updatedAt: new Date(),
+        })
+        .returning({
+          occurrenceCount: learnerPatternOccurrences.occurrenceCount,
+          firstExplanation: learnerPatternOccurrences.firstExplanation,
+        });
+      if (!rows[0]) throw new Error("Failed to record pattern occurrence");
+      return rows[0];
+    }
+    const rows = await this.db
+      .update(learnerPatternOccurrences)
+      .set({
+        occurrenceCount: existing.occurrenceCount + 1,
+        firstExplanation: existing.firstExplanation ?? (input.explanation || null),
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(learnerPatternOccurrences.userId, input.userId),
+          eq(learnerPatternOccurrences.patternKey, input.patternKey),
+          eq(learnerPatternOccurrences.kind, input.kind),
+        ),
+      )
+      .returning({
+        occurrenceCount: learnerPatternOccurrences.occurrenceCount,
+        firstExplanation: learnerPatternOccurrences.firstExplanation,
+      });
+    if (!rows[0]) throw new Error("Failed to update pattern occurrence");
+    return rows[0];
   }
 
   async appendHistory(userId: number, role: "user" | "assistant", content: string): Promise<void> {
@@ -206,6 +347,465 @@ export class Store {
           .limit(1)
       )[0] ?? null
     );
+  }
+
+  async learnerPhraseHistory(userId: number): Promise<string[]> {
+    const rows = await this.db
+      .select({ phraseText: learnerDailyPhrases.phraseText })
+      .from(learnerDailyPhrases)
+      .where(eq(learnerDailyPhrases.userId, userId))
+      .orderBy(desc(learnerDailyPhrases.id));
+    return rows.map((row) => row.phraseText);
+  }
+
+  async learnerPhraseFeedback(userId: number): Promise<{
+    moreLikeThis: string[];
+    notForMe: string[];
+  }> {
+    const rows = await this.db
+      .select({
+        phraseText: learnerDailyPhrases.phraseText,
+        feedback: learnerDailyPhrases.feedback,
+      })
+      .from(learnerDailyPhrases)
+      .where(eq(learnerDailyPhrases.userId, userId))
+      .orderBy(desc(learnerDailyPhrases.id));
+    return {
+      moreLikeThis: rows
+        .filter((row) => row.feedback === "more_like_this")
+        .map((row) => row.phraseText),
+      notForMe: rows.filter((row) => row.feedback === "not_for_me").map((row) => row.phraseText),
+    };
+  }
+
+  async recordLearnerPhrase(input: {
+    userId: number;
+    phraseText: string;
+    translation: string;
+    examples: string[];
+    localDate: string;
+    source?: "daily" | "how_to_say";
+  }) {
+    const source = input.source ?? "daily";
+    const rows = await this.db
+      .insert(learnerDailyPhrases)
+      .values({
+        userId: input.userId,
+        phraseText: input.phraseText,
+        translation: input.translation,
+        examples: input.examples,
+        feedback: null,
+        telegramDelivered: false,
+        localDate: input.localDate,
+        source,
+        createdAt: new Date(),
+      })
+      .onConflictDoNothing({
+        target: [learnerDailyPhrases.userId, learnerDailyPhrases.phraseText],
+      })
+      .returning();
+    if (rows[0]) {
+      return {
+        ...rows[0],
+        examples: (rows[0].examples as string[] | null) ?? [],
+      };
+    }
+    const existing = await this.db
+      .select()
+      .from(learnerDailyPhrases)
+      .where(
+        and(
+          eq(learnerDailyPhrases.userId, input.userId),
+          eq(learnerDailyPhrases.phraseText, input.phraseText),
+        ),
+      )
+      .limit(1);
+    if (!existing[0]) throw new Error("Failed to record learner phrase history");
+    return {
+      ...existing[0],
+      examples: (existing[0].examples as string[] | null) ?? [],
+    };
+  }
+
+  async getLearnerPhraseForLocalDate(userId: number, localDate: string) {
+    const rows = await this.db
+      .select()
+      .from(learnerDailyPhrases)
+      .where(
+        and(
+          eq(learnerDailyPhrases.userId, userId),
+          eq(learnerDailyPhrases.localDate, localDate),
+          eq(learnerDailyPhrases.source, "daily"),
+        ),
+      )
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async listRecentlyActiveLearners(now = new Date()): Promise<
+    Array<{ userId: number; telegramId: number; uiLang: string }>
+  > {
+    const result = await this.pool.query<{
+      user_id: string;
+      telegram_id: string;
+      ui_lang: string;
+    }>(
+      `SELECT DISTINCT ON (u.id)
+         u.id::text AS user_id,
+         ui.provider_id AS telegram_id,
+         COALESCE(us.ui_lang, 'en') AS ui_lang
+       FROM users u
+       INNER JOIN user_identities ui
+         ON ui.user_id = u.id AND ui.provider = 'telegram'
+       INNER JOIN usage_events ue
+         ON ue.user_id = u.id
+        AND ue.event_type IN ('message', 'voice_message')
+        AND ue.occurred_at >= $1
+       LEFT JOIN user_settings us ON us.user_id = u.id
+       ORDER BY u.id, ue.occurred_at DESC`,
+      [new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000)],
+    );
+    return result.rows.map((row) => ({
+      userId: Number(row.user_id),
+      telegramId: Number(row.telegram_id),
+      uiLang: row.ui_lang,
+    }));
+  }
+
+  async listPendingLearnerPhrases(): Promise<
+    Array<{
+      id: number;
+      userId: number;
+      telegramId: number;
+      phraseText: string;
+      translation: string | null;
+      examples: string[] | null;
+      uiLang: string;
+    }>
+  > {
+    const result = await this.pool.query<{
+      id: string;
+      user_id: string;
+      telegram_id: string;
+      phrase_text: string;
+      translation: string | null;
+      examples: string[] | null;
+      ui_lang: string;
+    }>(
+      `SELECT ldp.id::text AS id,
+              ldp.user_id::text AS user_id,
+              ui.provider_id AS telegram_id,
+              ldp.phrase_text,
+              ldp.translation,
+              ldp.examples,
+              COALESCE(us.ui_lang, 'en') AS ui_lang
+       FROM learner_daily_phrases ldp
+       INNER JOIN user_identities ui
+         ON ui.user_id = ldp.user_id AND ui.provider = 'telegram'
+       LEFT JOIN user_settings us ON us.user_id = ldp.user_id
+       WHERE ldp.telegram_delivered = FALSE
+       ORDER BY ldp.id`,
+    );
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      userId: Number(row.user_id),
+      telegramId: Number(row.telegram_id),
+      phraseText: row.phrase_text,
+      translation: row.translation,
+      examples: row.examples,
+      uiLang: row.ui_lang,
+    }));
+  }
+
+  async markLearnerPhraseDelivered(id: number): Promise<void> {
+    await this.db
+      .update(learnerDailyPhrases)
+      .set({ telegramDelivered: true })
+      .where(eq(learnerDailyPhrases.id, id));
+  }
+
+  async setLearnerPhraseFeedback(
+    userId: number,
+    phraseId: number,
+    feedback: "more_like_this" | "not_for_me",
+  ): Promise<boolean> {
+    const rows = await this.db
+      .update(learnerDailyPhrases)
+      .set({ feedback })
+      .where(and(eq(learnerDailyPhrases.id, phraseId), eq(learnerDailyPhrases.userId, userId)))
+      .returning({ id: learnerDailyPhrases.id });
+    return rows.length > 0;
+  }
+
+  async getLifecycleState(userId: number): Promise<{
+    day3CooldownUntil: Date | null;
+    day7CooldownUntil: Date | null;
+    promptsSentThisEpisode: LifecyclePromptsSent;
+    lastPracticeAt: Date | null;
+  }> {
+    const rows = await this.db
+      .select()
+      .from(learnerLifecycleState)
+      .where(eq(learnerLifecycleState.userId, userId))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      return {
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: emptyPromptsSent(),
+        lastPracticeAt: null,
+      };
+    }
+    return {
+      day3CooldownUntil: row.day3CooldownUntil,
+      day7CooldownUntil: row.day7CooldownUntil,
+      promptsSentThisEpisode: {
+        day1: row.day1Sent,
+        day2: row.day2Sent,
+        day3: row.day3Sent,
+        day7: row.day7Sent,
+        day30: row.day30Sent,
+      },
+      lastPracticeAt: row.lastPracticeAt,
+    };
+  }
+
+  async ensureLifecycleState(userId: number): Promise<void> {
+    await this.db
+      .insert(learnerLifecycleState)
+      .values({
+        userId,
+        updatedAt: new Date(),
+      })
+      .onConflictDoNothing();
+  }
+
+  async markLifecyclePromptSent(userId: number, promptType: LifecyclePromptType): Promise<void> {
+    await this.ensureLifecycleState(userId);
+    const column = {
+      day1: { day1Sent: true },
+      day2: { day2Sent: true },
+      day3: { day3Sent: true },
+      day7: { day7Sent: true },
+      day30: { day30Sent: true },
+    }[promptType];
+    await this.db
+      .update(learnerLifecycleState)
+      .set({ ...column, updatedAt: new Date() })
+      .where(eq(learnerLifecycleState.userId, userId));
+  }
+
+  async onPracticeTurnCompleted(userId: number, practicedAt = new Date()): Promise<void> {
+    await this.ensureLifecycleState(userId);
+    const state = await this.getLifecycleState(userId);
+    const next = endInactivityEpisodeOnPracticeTurn({
+      practicedAt,
+      promptsSentThisEpisode: state.promptsSentThisEpisode,
+      day3CooldownUntil: state.day3CooldownUntil,
+      day7CooldownUntil: state.day7CooldownUntil,
+    });
+    if (next.resetCorrectionGuidance) {
+      await this.resetCorrectionGuidance(userId);
+    }
+    await this.db
+      .update(learnerLifecycleState)
+      .set({
+        lastPracticeAt: next.lastPracticeAt,
+        updatedAt: practicedAt,
+        day1Sent: next.promptsSentThisEpisode.day1,
+        day2Sent: next.promptsSentThisEpisode.day2,
+        day3Sent: next.promptsSentThisEpisode.day3,
+        day7Sent: next.promptsSentThisEpisode.day7,
+        day30Sent: next.promptsSentThisEpisode.day30,
+        day3CooldownUntil: next.day3CooldownUntil,
+        day7CooldownUntil: next.day7CooldownUntil,
+      })
+      .where(eq(learnerLifecycleState.userId, userId));
+  }
+
+  async getLifecyclePackageForLocalDate(userId: number, localDate: string) {
+    const rows = await this.db
+      .select()
+      .from(lifecycleOutreachPackages)
+      .where(
+        and(
+          eq(lifecycleOutreachPackages.userId, userId),
+          eq(lifecycleOutreachPackages.localDate, localDate),
+        ),
+      )
+      .limit(1);
+    return rows[0]
+      ? {
+          ...rows[0],
+          bubbles: rows[0].bubbles as LifecycleBubble[],
+        }
+      : null;
+  }
+
+  async recordLifecyclePackage(input: {
+    userId: number;
+    localDate: string;
+    promptType: LifecyclePromptType;
+    packageType: "paired" | "phrase_only";
+    bubbles: LifecycleBubble[];
+    ignoreStaleChatTopics: boolean;
+  }) {
+    const rows = await this.db
+      .insert(lifecycleOutreachPackages)
+      .values({
+        userId: input.userId,
+        localDate: input.localDate,
+        promptType: input.promptType,
+        packageType: input.packageType,
+        bubbles: input.bubbles,
+        ignoreStaleChatTopics: input.ignoreStaleChatTopics,
+        telegramDelivered: false,
+        createdAt: new Date(),
+      })
+      .returning();
+    if (!rows[0]) throw new Error("Failed to record lifecycle package");
+    return {
+      ...rows[0],
+      bubbles: rows[0].bubbles as LifecycleBubble[],
+    };
+  }
+
+  async listPendingLifecyclePackages(): Promise<
+    Array<{
+      id: number;
+      userId: number;
+      telegramId: number;
+      bubbles: LifecycleBubble[];
+    }>
+  > {
+    const result = await this.pool.query<{
+      id: string;
+      user_id: string;
+      telegram_id: string;
+      bubbles: LifecycleBubble[];
+    }>(
+      `SELECT p.id::text AS id,
+              p.user_id::text AS user_id,
+              ui.provider_id AS telegram_id,
+              p.bubbles
+       FROM lifecycle_outreach_packages p
+       INNER JOIN user_identities ui
+         ON ui.user_id = p.user_id AND ui.provider = 'telegram'
+       WHERE p.telegram_delivered = FALSE
+       ORDER BY p.id`,
+    );
+    return result.rows.map((row) => ({
+      id: Number(row.id),
+      userId: Number(row.user_id),
+      telegramId: Number(row.telegram_id),
+      bubbles: row.bubbles,
+    }));
+  }
+
+  async markLifecyclePackageDelivered(id: number): Promise<void> {
+    await this.db
+      .update(lifecycleOutreachPackages)
+      .set({ telegramDelivered: true })
+      .where(eq(lifecycleOutreachPackages.id, id));
+  }
+
+  async listLearnersForLifecycleEvaluation(): Promise<
+    Array<{ userId: number; telegramId: number; uiLang: string }>
+  > {
+    const result = await this.pool.query<{
+      user_id: string;
+      telegram_id: string;
+      ui_lang: string;
+    }>(
+      `SELECT DISTINCT ON (u.id)
+         u.id::text AS user_id,
+         ui.provider_id AS telegram_id,
+         COALESCE(us.ui_lang, 'en') AS ui_lang
+       FROM users u
+       INNER JOIN user_identities ui
+         ON ui.user_id = u.id AND ui.provider = 'telegram'
+       LEFT JOIN user_settings us ON us.user_id = u.id
+       WHERE EXISTS (
+         SELECT 1 FROM learner_lifecycle_state ls
+         WHERE ls.user_id = u.id AND ls.last_practice_at IS NOT NULL
+       )
+       OR EXISTS (
+         SELECT 1 FROM practice_turns pt
+         WHERE pt.user_id = u.id AND pt.status = 'completed' AND pt.completed_at IS NOT NULL
+       )
+       OR EXISTS (
+         SELECT 1 FROM usage_events ue
+         WHERE ue.user_id = u.id AND ue.event_type IN ('message', 'voice_message')
+       )
+       ORDER BY u.id`,
+    );
+    return result.rows.map((row) => ({
+      userId: Number(row.user_id),
+      telegramId: Number(row.telegram_id),
+      uiLang: row.ui_lang,
+    }));
+  }
+
+  async lastCompletedPracticeAt(userId: number): Promise<Date | null> {
+    const practice = await this.pool.query<{ completed_at: Date | null }>(
+      `SELECT completed_at
+       FROM practice_turns
+       WHERE user_id = $1 AND status = 'completed' AND completed_at IS NOT NULL
+       ORDER BY completed_at DESC
+       LIMIT 1`,
+      [userId],
+    );
+    if (practice.rows[0]?.completed_at) return practice.rows[0].completed_at;
+    const usage = await this.pool.query<{ occurred_at: Date }>(
+      `SELECT occurred_at
+       FROM usage_events
+       WHERE user_id = $1 AND event_type IN ('message', 'voice_message')
+       ORDER BY occurred_at DESC
+       LIMIT 1`,
+      [userId],
+    );
+    return usage.rows[0]?.occurred_at ?? null;
+  }
+
+  async thirtyDayPracticeRetention(now = new Date()): Promise<{
+    eligible: number;
+    retained: number;
+    rate: number | null;
+  }> {
+    const windowEnd = now;
+    const windowStart = new Date(now.getTime() - 30 * 86_400_000);
+    const cohortStart = new Date(now.getTime() - 60 * 86_400_000);
+    const cohortEnd = new Date(now.getTime() - 30 * 86_400_000);
+    const result = await this.pool.query<{ eligible: string; retained: string }>(
+      `WITH cohort AS (
+         SELECT DISTINCT user_id
+         FROM practice_turns
+         WHERE status = 'completed'
+           AND completed_at >= $1
+           AND completed_at < $2
+       ),
+       retained AS (
+         SELECT DISTINCT c.user_id
+         FROM cohort c
+         INNER JOIN practice_turns pt
+           ON pt.user_id = c.user_id
+          AND pt.status = 'completed'
+          AND pt.completed_at >= $3
+          AND pt.completed_at <= $4
+       )
+       SELECT
+         (SELECT COUNT(*)::text FROM cohort) AS eligible,
+         (SELECT COUNT(*)::text FROM retained) AS retained`,
+      [cohortStart, cohortEnd, windowStart, windowEnd],
+    );
+    const eligible = Number(result.rows[0]?.eligible ?? 0);
+    const retained = Number(result.rows[0]?.retained ?? 0);
+    return {
+      eligible,
+      retained,
+      rate: eligible === 0 ? null : retained / eligible,
+    };
   }
 
   query<Row extends Record<string, unknown>>(sql: string, values: unknown[] = []) {

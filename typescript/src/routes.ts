@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { serviceAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { formatDailyPhraseCard } from "./phrase-service.js";
 import { recordPracticeFeedbackAnalytics } from "./practice-feedback-analytics.js";
 import { PaywallError } from "./subscription-service.js";
 import { PRACTICE_TOPICS, validateCustomTopic } from "./topics.js";
@@ -250,17 +251,35 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     "/v1/admin/phrase-of-the-day/pending-broadcast",
     { preHandler: serviceAuth },
     async () => {
-      const phrase = await app.store.pendingPhrase();
-      if (!phrase) return null;
+      const pending = await app.store.listPendingLifecyclePackages();
+      if (pending.length > 0) {
+        return {
+          deliveries: pending.map((row) => ({
+            id: row.id,
+            user_id: row.userId,
+            telegram_id: row.telegramId,
+            bubbles: row.bubbles,
+          })),
+        };
+      }
+      const phrases = await app.store.listPendingLearnerPhrases();
       return {
-        id: phrase.id,
-        phrase_text: phrase.phraseText,
-        translation: phrase.translation,
-        examples: phrase.examples,
-        date_sent: phrase.dateSent,
-        useful_count: phrase.usefulCount,
-        not_useful_count: phrase.notUsefulCount,
-        telegram_broadcasted: phrase.telegramBroadcasted,
+        deliveries: phrases.map((row) => ({
+          id: row.id,
+          user_id: row.userId,
+          telegram_id: row.telegramId,
+          phrase_text: row.phraseText,
+          translation: row.translation,
+          examples: row.examples,
+          ui_lang: row.uiLang,
+          card_html: formatDailyPhraseCard({
+            phraseText: row.phraseText,
+            translation: row.translation ?? "",
+            examples: row.examples ?? [],
+            includeTip: true,
+            uiLang: row.uiLang,
+          }),
+        })),
       };
     },
   );
@@ -269,9 +288,15 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     { preHandler: serviceAuth },
     async (request, reply) => {
       const { phrase_id } = z.object({ phrase_id: z.coerce.number().int() }).parse(request.params);
-      await app.store.query("UPDATE phrase_of_the_day SET telegram_broadcasted=TRUE WHERE id=$1", [
-        phrase_id,
-      ]);
+      const lifecycle = await app.store.query<{ id: string }>(
+        "SELECT id::text FROM lifecycle_outreach_packages WHERE id=$1",
+        [phrase_id],
+      );
+      if (lifecycle.rows[0]) {
+        await app.store.markLifecyclePackageDelivered(phrase_id);
+      } else {
+        await app.store.markLearnerPhraseDelivered(phrase_id);
+      }
       return reply.status(204).send();
     },
   );
@@ -280,12 +305,20 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     { preHandler: serviceAuth },
     async (request, reply) => {
       const body = z
-        .object({ phrase_id: z.number().int(), action: z.enum(["useful", "not_useful"]) })
+        .object({
+          user_id: z.number().int().positive(),
+          phrase_id: z.number().int(),
+          action: z.enum(["more_like_this", "not_for_me"]),
+        })
         .parse(request.body);
-      const column = body.action === "useful" ? "useful_count" : "not_useful_count";
-      await app.store.query(`UPDATE phrase_of_the_day SET ${column}=${column}+1 WHERE id=$1`, [
+      const updated = await app.store.setLearnerPhraseFeedback(
+        body.user_id,
         body.phrase_id,
-      ]);
+        body.action,
+      );
+      if (!updated) {
+        throw Object.assign(new Error("Daily Phrase not found"), { statusCode: 404 });
+      }
       return reply.status(204).send();
     },
   );
@@ -328,6 +361,24 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       previous,
       result.correction,
     );
+    return result;
+  });
+
+  app.post("/v1/how-to-say", { preHandler: serviceAuth }, async (request, reply) => {
+    const { user_id } = z
+      .object({ user_id: z.coerce.number().int().positive() })
+      .parse(request.query);
+    const body = z.object({ text: z.string().min(1).max(4000) }).parse(request.body);
+    try {
+      await app.services.subscriptions.assertCanPractice(user_id);
+    } catch (error) {
+      if (error instanceof PaywallError) {
+        return reply.status(403).send({ ...error.payload, request_id: request.id });
+      }
+      throw error;
+    }
+    const result = await app.howToSayService.lookup(user_id, body.text);
+    await app.services.subscriptions.recordBillableUsage(user_id, "how_to_say");
     return result;
   });
 

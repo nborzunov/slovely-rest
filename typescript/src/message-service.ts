@@ -4,10 +4,35 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
+import {
+  encouragementAllowed,
+  patternKeyForFluency,
+  patternKeyForMistake,
+  presentFluencyExplanation,
+  presentMistakeExplanation,
+  type CorrectionDisplay,
+  type PresentedCorrection,
+} from "./correction-presentation.js";
 import { reconcileCorrection } from "./correction-reconcile.js";
+import {
+  allowExplicitMemoryCallback,
+  formatLearnerMemoryForPrompt,
+  mergeLearnerMemoryUpdate,
+  type LearnerMemory,
+  type OpenThread,
+} from "./learner-memory.js";
 import { OpenRouterGateway } from "./openrouter.js";
+import {
+  milestoneConsumesEncouragement,
+  milestonePromptInstruction,
+  milestoneToCelebrate,
+} from "./practice-milestones.js";
 import { synthesizeSlovenian } from "./speech.js";
-import type { Store } from "./store.js";
+import {
+  parseCelebratedMilestones,
+  parseLearnerMemory,
+  type Store,
+} from "./store.js";
 import { displayTopic, topicDescription } from "./topics.js";
 
 const fluencyTipSchema = z
@@ -30,13 +55,15 @@ const correctionSchema = z.object({
       type: z.string(),
       explanation: z.string(),
       severity: z.enum(["critical", "minor"]),
+      pattern: z.string().nullable().optional(),
     }),
   ),
   fluency_tip: fluencyTipSchema,
 });
 
 export type PracticeResponse = {
-  correction: z.infer<typeof correctionSchema> | null;
+  correction: PresentedCorrection | null;
+  correction_display: CorrectionDisplay;
   reply: string;
   reply_audio_base64?: string;
   tts_failed: boolean;
@@ -114,12 +141,32 @@ function correctionPrompt(
     .replaceAll("{conversation_history}", conversationHistory);
 }
 
+const memoryUpdateSchema = z.object({
+  interests: z.array(z.string()).default([]),
+  goals: z.array(z.string()).default([]),
+  situations: z.array(z.string()).default([]),
+  personal_facts: z.array(z.string()).default([]),
+  remove_personal_facts: z.array(z.string()).default([]),
+  open_threads: z
+    .array(
+      z.object({
+        summary: z.string(),
+        updated_at: z.string().optional(),
+      }),
+    )
+    .default([]),
+});
+
 function conversationPrompt(
   template: string,
   input: {
     settings: Awaited<ReturnType<Store["getSettings"]>>;
     history: Array<{ role: string; content: string }>;
     userMessage: string;
+    encouragementAllowed: boolean;
+    learnerMemory: LearnerMemory;
+    allowExplicitMemoryCallback: boolean;
+    milestoneInstruction: string | null;
   },
 ): string {
   const topic = displayTopic(input.settings.topic, input.settings.sessionTopicText);
@@ -128,6 +175,14 @@ function conversationPrompt(
         .map((item) => `${item.role === "assistant" ? "ASSISTANT" : "LEARNER"}: ${item.content}`)
         .join("\n")
     : "(no previous conversation)";
+  const encouragementPolicy = input.milestoneInstruction
+    ? `- Do NOT include separate encouragement or praise this turn; the Practice Milestone line is this turn's encouragement.`
+    : input.encouragementAllowed
+      ? `- You MAY include at most one short earned encouragement this turn if the learner showed real progress (fixed a prior pattern, used a natural expression, wrote a noticeably stronger reply, or returned after absence). Keep it to one short sentence and do not replace the continuation hook. Never use empty praise like "Great job!".`
+      : `- Do NOT include encouragement or praise this turn.`;
+  const milestonePolicy = input.milestoneInstruction
+    ? `- ${input.milestoneInstruction}`
+    : `- No Practice Milestone this turn.`;
   return template
     .replaceAll("{level}", input.settings.level)
     .replaceAll("{topic}", topic)
@@ -136,6 +191,33 @@ function conversationPrompt(
       topicDescription(input.settings.topic, input.settings.sessionTopicText),
     )
     .replaceAll("{pronouns_instruction}", pronounsInstruction(input.settings.pronouns))
+    .replaceAll("{history}", history)
+    .replaceAll("{user_message}", input.userMessage)
+    .replaceAll("{encouragement_policy}", encouragementPolicy)
+    .replaceAll("{milestone_policy}", milestonePolicy)
+    .replaceAll(
+      "{learner_memory}",
+      formatLearnerMemoryForPrompt(input.learnerMemory, {
+        allowExplicitCallback: input.allowExplicitMemoryCallback,
+      }),
+    );
+}
+
+function memoryExtractPrompt(
+  template: string,
+  input: {
+    memory: LearnerMemory;
+    history: Array<{ role: string; content: string }>;
+    userMessage: string;
+  },
+): string {
+  const history = input.history.length
+    ? input.history
+        .map((item) => `${item.role === "assistant" ? "ASSISTANT" : "LEARNER"}: ${item.content}`)
+        .join("\n")
+    : "(no previous conversation)";
+  return template
+    .replaceAll("{current_memory}", JSON.stringify(input.memory))
     .replaceAll("{history}", history)
     .replaceAll("{user_message}", input.userMessage);
 }
@@ -167,7 +249,10 @@ export class MessageService {
     private readonly config: RestConfig,
     private readonly store: Store,
     private readonly llm: OpenRouterGateway,
-    private readonly prompts: Record<"conversation" | "correction" | "opener", string>,
+    private readonly prompts: Record<
+      "conversation" | "correction" | "opener" | "memory_extract",
+      string
+    >,
     private readonly fetchImpl: typeof fetch,
     private readonly telemetry: LlmTelemetry,
   ) {}
@@ -180,7 +265,7 @@ export class MessageService {
     telemetry: LlmTelemetry = () => Promise.resolve(),
   ): Promise<MessageService> {
     const entries = await Promise.all(
-      (["conversation", "correction", "opener"] as const).map(
+      (["conversation", "correction", "opener", "memory_extract"] as const).map(
         async (name) =>
           [name, await readFile(join(promptsDirectory, `${name}.txt`), "utf8")] as const,
       ),
@@ -189,10 +274,113 @@ export class MessageService {
       config,
       store,
       new OpenRouterGateway(config.openrouter, fetchImpl),
-      Object.fromEntries(entries) as Record<"conversation" | "correction" | "opener", string>,
+      Object.fromEntries(entries) as Record<
+        "conversation" | "correction" | "opener" | "memory_extract",
+        string
+      >,
       fetchImpl,
       telemetry,
     );
+  }
+
+  private async presentCorrection(
+    userId: number,
+    raw: z.infer<typeof correctionSchema>,
+    settings: Awaited<ReturnType<Store["getSettings"]>>,
+    inputSource: "text" | "voice",
+  ): Promise<{
+    correction: PresentedCorrection | null;
+    correctionDisplay: CorrectionDisplay;
+    guidancePatch: Partial<{
+      correctGuidanceShown: boolean;
+      repeatTipGuidanceShown: boolean;
+    }>;
+  }> {
+    const mistakes = raw.mistakes ?? [];
+    const fluencyTip = raw.fluency_tip ?? null;
+    const hasMistakes = mistakes.length > 0;
+    const hasFluencyTip = fluencyTip !== null;
+    const guidancePatch: Partial<{
+      correctGuidanceShown: boolean;
+      repeatTipGuidanceShown: boolean;
+    }> = {};
+
+    if (!hasMistakes && !hasFluencyTip) {
+      if (!settings.correctGuidanceShown) {
+        guidancePatch.correctGuidanceShown = true;
+        return {
+          correction: {
+            original: raw.original,
+            corrected: raw.corrected,
+            mistakes: [],
+            fluency_tip: null,
+            show_repeat_tip: false,
+          },
+          correctionDisplay: "card",
+          guidancePatch,
+        };
+      }
+      return {
+        correction: null,
+        correctionDisplay: inputSource === "voice" ? "transcription" : "none",
+        guidancePatch,
+      };
+    }
+
+    const presentedMistakes = [];
+    for (const mistake of mistakes) {
+      const patternKey = patternKeyForMistake(mistake);
+      const recorded = await this.store.recordPatternOccurrence({
+        userId,
+        patternKey,
+        kind: "mistake",
+        explanation: mistake.explanation,
+      });
+      presentedMistakes.push({
+        ...mistake,
+        pattern: patternKey,
+        explanation: presentMistakeExplanation(
+          recorded.occurrenceCount,
+          mistake.explanation,
+          recorded.firstExplanation,
+        ),
+      });
+    }
+
+    let presentedFluency: PresentedCorrection["fluency_tip"] = null;
+    if (fluencyTip) {
+      const patternKey = patternKeyForFluency(fluencyTip);
+      const recorded = await this.store.recordPatternOccurrence({
+        userId,
+        patternKey,
+        kind: "fluency",
+        explanation: fluencyTip.explanation,
+      });
+      presentedFluency = {
+        ...fluencyTip,
+        pattern: patternKey,
+        explanation: presentFluencyExplanation(
+          recorded.occurrenceCount,
+          fluencyTip.explanation,
+          recorded.firstExplanation,
+        ),
+      };
+    }
+
+    const showRepeatTip = !settings.repeatTipGuidanceShown;
+    if (showRepeatTip) guidancePatch.repeatTipGuidanceShown = true;
+
+    return {
+      correction: {
+        original: raw.original,
+        corrected: raw.corrected,
+        mistakes: presentedMistakes,
+        fluency_tip: presentedFluency,
+        show_repeat_tip: showRepeatTip,
+      },
+      correctionDisplay: "card",
+      guidancePatch,
+    };
   }
 
   async practice(
@@ -211,6 +399,19 @@ export class MessageService {
       });
     }
     const history = await this.store.getHistory(userId);
+    const learnerMemory = parseLearnerMemory(settings.learnerMemory);
+    const celebrated = parseCelebratedMilestones(settings.celebratedMilestones);
+    const nextTurnCount = (settings.practiceTurnCount ?? 0) + 1;
+    const milestone = milestoneToCelebrate(nextTurnCount, celebrated);
+    const milestoneInstruction = milestone ? milestonePromptInstruction(milestone) : null;
+    const allowEncouragement =
+      !milestoneConsumesEncouragement(milestone) &&
+      encouragementAllowed(nextTurnCount, settings.lastEncouragementTurn ?? 0);
+    const allowMemoryCallback = allowExplicitMemoryCallback({
+      memory: learnerMemory,
+      userMessage: text,
+      recentHistory: history,
+    });
     const prompt = correctionPrompt(this.prompts.correction, {
       text,
       correctionMode,
@@ -222,6 +423,10 @@ export class MessageService {
       settings,
       history,
       userMessage: text,
+      encouragementAllowed: allowEncouragement,
+      learnerMemory,
+      allowExplicitMemoryCallback: allowMemoryCallback,
+      milestoneInstruction,
     });
     const [correctionResult, conversation] = await Promise.all([
       this.llm
@@ -253,7 +458,7 @@ export class MessageService {
         ],
       }),
     ]);
-    const correction = normalizeCorrection(correctionResult.value?.value ?? null);
+    const rawCorrection = normalizeCorrection(correctionResult.value?.value ?? null);
     if (correctionResult.error) {
       console.error("Correction check failed", {
         userId,
@@ -264,6 +469,41 @@ export class MessageService {
       ...(correctionResult.value ? [this.telemetry("correction", correctionResult.value)] : []),
       this.telemetry("conversation", conversation),
     ]);
+
+    let presented: PresentedCorrection | null = null;
+    let correctionDisplay: CorrectionDisplay = "unavailable";
+    const settingsPatch: Partial<{
+      correctGuidanceShown: boolean;
+      repeatTipGuidanceShown: boolean;
+      practiceTurnCount: number;
+      lastEncouragementTurn: number;
+      celebratedMilestones: number[];
+      learnerMemory: LearnerMemory;
+    }> = {
+      practiceTurnCount: nextTurnCount,
+      ...(allowEncouragement || milestoneConsumesEncouragement(milestone)
+        ? { lastEncouragementTurn: nextTurnCount }
+        : {}),
+      ...(milestone
+        ? { celebratedMilestones: [...celebrated, milestone] }
+        : {}),
+    };
+
+    if (correctionResult.error || !rawCorrection) {
+      correctionDisplay = "unavailable";
+      presented = null;
+    } else {
+      const result = await this.presentCorrection(userId, rawCorrection, settings, inputSource);
+      presented = result.correction;
+      correctionDisplay = result.correctionDisplay;
+      Object.assign(settingsPatch, result.guidancePatch);
+    }
+
+    const updatedMemory = await this.extractLearnerMemoryUpdate(learnerMemory, history, text);
+    if (updatedMemory) settingsPatch.learnerMemory = updatedMemory;
+
+    await this.store.patchSettings(userId, settingsPatch);
+    await this.store.onPracticeTurnCompleted(userId);
     await this.store.appendHistory(userId, "user", text);
     await this.store.appendHistory(userId, "assistant", conversation.value);
     let audio: Uint8Array | undefined;
@@ -282,12 +522,13 @@ export class MessageService {
       inputSource,
       userContent: text,
       aiReplyText: conversation.value,
-      correction,
+      correction: presented,
       hasAudio: audio !== undefined,
       createdAt: new Date(),
     });
     return {
-      correction,
+      correction: presented,
+      correction_display: correctionDisplay,
       reply: conversation.value,
       ...(audio ? { reply_audio_base64: Buffer.from(audio).toString("base64") } : {}),
       tts_failed: ttsFailed,
@@ -338,6 +579,7 @@ export class MessageService {
 
     return {
       correction: null,
+      correction_display: "none",
       reply: result.value,
       ...(audio ? { reply_audio_base64: Buffer.from(audio).toString("base64") } : {}),
       tts_failed: ttsFailed,
@@ -346,5 +588,49 @@ export class MessageService {
       },
       integration_errors: [],
     };
+  }
+
+  private async extractLearnerMemoryUpdate(
+    current: LearnerMemory,
+    history: Array<{ role: string; content: string }>,
+    userMessage: string,
+  ): Promise<LearnerMemory | null> {
+    try {
+      const extracted = await this.llm.generate({
+        purpose: "conversation",
+        messages: [
+          {
+            role: "system",
+            content: memoryExtractPrompt(this.prompts.memory_extract, {
+              memory: current,
+              history,
+              userMessage,
+            }),
+          },
+          { role: "user", content: userMessage },
+        ],
+        schema: memoryUpdateSchema,
+      });
+      await this.telemetry("memory_extract", extracted);
+      const now = new Date().toISOString();
+      const openThreads: OpenThread[] | undefined =
+        extracted.value.open_threads.length > 0
+          ? extracted.value.open_threads.map((thread) => ({
+              summary: thread.summary,
+              updatedAt: thread.updated_at?.trim() || now,
+            }))
+          : undefined;
+      const next = mergeLearnerMemoryUpdate(current, {
+        interests: extracted.value.interests,
+        goals: extracted.value.goals,
+        situations: extracted.value.situations,
+        personalFacts: extracted.value.personal_facts,
+        removePersonalFacts: extracted.value.remove_personal_facts,
+        ...(openThreads ? { openThreads } : {}),
+      });
+      return next;
+    } catch {
+      return null;
+    }
   }
 }
