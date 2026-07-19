@@ -507,7 +507,7 @@ export class MessageService {
     const ttsStarted = performance.now();
     if (settings.replyMode === "voice") {
       try {
-        const speed = 0.9 * ({ slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1);
+        const speed = { slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1;
         audio = await synthesizeSlovenian(this.config, conversation.value, speed, this.fetchImpl);
       } catch {
         ttsFailed = true;
@@ -567,7 +567,7 @@ export class MessageService {
     const ttsStarted = performance.now();
     if (settings.replyMode === "voice") {
       try {
-        const speed = 0.9 * ({ slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1);
+        const speed = { slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1;
         audio = await synthesizeSlovenian(this.config, result.value, speed, this.fetchImpl);
       } catch {
         ttsFailed = true;

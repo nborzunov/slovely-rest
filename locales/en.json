@@ -115,9 +115,9 @@
   "corrections.critical": "Critical only",
   "reply_mode.voice": "Voice",
   "reply_mode.text": "Text",
-  "voice_speed.slow": "0.9×",
-  "voice_speed.normal": "1×",
-  "voice_speed.fast": "1.1×",
+  "voice_speed.slow": "Slower (0.9×)",
+  "voice_speed.normal": "Normal (1×)",
+  "voice_speed.fast": "Faster (1.1×)",
   "pronouns.he": "He / him",
   "pronouns.she": "She / her",
   "pronouns.they": "They / them"

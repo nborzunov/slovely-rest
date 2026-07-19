@@ -115,9 +115,9 @@
   "corrections.critical": "Только важные",
   "reply_mode.voice": "Голос",
   "reply_mode.text": "Текст",
-  "voice_speed.slow": "0,9×",
-  "voice_speed.normal": "1×",
-  "voice_speed.fast": "1,1×",
+  "voice_speed.slow": "Медленнее (0,9×)",
+  "voice_speed.normal": "Обычная (1×)",
+  "voice_speed.fast": "Быстрее (1,1×)",
   "pronouns.he": "Он",
   "pronouns.she": "Она",
   "pronouns.they": "Они"
