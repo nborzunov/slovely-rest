@@ -48,8 +48,15 @@ type StripeWebhookEvent = {
   };
 };
 
-const PAYWALL_MESSAGE =
-  "You've used all 10 free practice messages. Subscribe to continue practicing Slovenian with Slovely.";
+const PREMIUM_CARD_BY_LANG: Record<string, string> = {
+  en: "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+  sl: "✨ Nadaljuj s Premium\n\nPorabil si vseh 10 brezplačnih vaj. Naroči se, da lahko nadaljuješ klepet s Slovely.",
+  ru: "✨ Продолжить с Premium\n\nТы использовал все 10 бесплатных практических ходов. Оформи подписку, чтобы продолжить общение со Slovely.",
+};
+
+function premiumCardMessage(uiLang: string): string {
+  return PREMIUM_CARD_BY_LANG[uiLang] ?? PREMIUM_CARD_BY_LANG.en!;
+}
 
 export class SubscriptionService {
   constructor(
@@ -244,11 +251,20 @@ export class SubscriptionService {
     }
   }
 
+  private async getUiLang(userId: number): Promise<string> {
+    const result = await this.pool.query<{ ui_lang: string }>(
+      "SELECT ui_lang FROM user_settings WHERE user_id = $1",
+      [userId],
+    );
+    return result.rows[0]?.ui_lang ?? "en";
+  }
+
   private async buildPaywallPayload(userId: number): Promise<PaywallPayload> {
+    const message = premiumCardMessage(await this.getUiLang(userId));
     return {
-      detail: PAYWALL_MESSAGE,
+      detail: message,
       paywall: {
-        message: PAYWALL_MESSAGE,
+        message,
         checkout_url: await this.createCheckoutSession(userId),
       },
     };

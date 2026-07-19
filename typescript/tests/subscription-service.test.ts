@@ -48,7 +48,8 @@ describe("SubscriptionService", () => {
     const query = vi
       .fn()
       .mockResolvedValueOnce({ rows: [{ count: "0" }] })
-      .mockResolvedValueOnce({ rows: [{ count: "10" }] });
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: "en" }] });
     const service = new SubscriptionService({ query } as never, {
       secretKey: "",
       webhookSecret: "",
@@ -58,6 +59,78 @@ describe("SubscriptionService", () => {
       checkoutFallbackUrl: "https://slovely.example/subscribe",
     });
     await expect(service.assertCanPractice(42)).rejects.toBeInstanceOf(PaywallError);
+  });
+
+  it("returns the unified Premium card copy when practice is blocked", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ count: "0" }] })
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: "en" }] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+      checkoutFallbackUrl: "https://slovely.example/subscribe",
+    });
+
+    const error = await service.assertCanPractice(42).catch((value) => value);
+    expect(error).toBeInstanceOf(PaywallError);
+    expect(error.payload).toEqual({
+      detail:
+        "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+      paywall: {
+        message:
+          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+        checkout_url: "https://slovely.example/subscribe",
+      },
+    });
+  });
+
+  it("localizes the Premium card for Slovenian interface language", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ count: "0" }] })
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: "sl" }] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+      checkoutFallbackUrl: "https://slovely.example/subscribe",
+    });
+
+    const error = await service.assertCanPractice(42).catch((value) => value);
+    expect(error).toBeInstanceOf(PaywallError);
+    expect(error.payload.paywall.message).toBe(
+      "✨ Nadaljuj s Premium\n\nPorabil si vseh 10 brezplačnih vaj. Naroči se, da lahko nadaljuješ klepet s Slovely.",
+    );
+  });
+
+  it("localizes the Premium card for Russian interface language", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ count: "0" }] })
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: "ru" }] });
+    const service = new SubscriptionService({ query } as never, {
+      secretKey: "",
+      webhookSecret: "",
+      priceId: "",
+      successUrl: "",
+      cancelUrl: "",
+      checkoutFallbackUrl: "https://slovely.example/subscribe",
+    });
+
+    const error = await service.assertCanPractice(42).catch((value) => value);
+    expect(error).toBeInstanceOf(PaywallError);
+    expect(error.payload.paywall.message).toBe(
+      "✨ Продолжить с Premium\n\nТы использовал все 10 бесплатных практических ходов. Оформи подписку, чтобы продолжить общение со Slovely.",
+    );
   });
 
   it("lets premium users bypass the free trial limit", async () => {
