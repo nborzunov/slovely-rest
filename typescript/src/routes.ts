@@ -3,9 +3,9 @@ import { z } from "zod";
 
 import { serviceAuthenticator } from "./auth.js";
 import type { RestConfig } from "./config.js";
+import { allowPracticeOrSendPaywall } from "./paywall-http.js";
 import { formatDailyPhraseCard } from "./phrase-service.js";
 import { recordPracticeFeedbackAnalytics } from "./practice-feedback-analytics.js";
-import { PaywallError } from "./subscription-service.js";
 import { PRACTICE_TOPICS, validateCustomTopic } from "./topics.js";
 
 const idParams = z.object({ user_id: z.coerce.number().int().positive() });
@@ -68,6 +68,16 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     const { user_id } = idParams.parse(request.params);
     return externalSettings(await app.store.getSettings(user_id));
   });
+
+  app.get(
+    "/v1/users/:user_id/practice-eligibility",
+    { preHandler: serviceAuth },
+    async (request, reply) => {
+      const { user_id } = idParams.parse(request.params);
+      if (!(await allowPracticeOrSendPaywall(app, user_id, reply, request.id))) return;
+      return { allowed: true };
+    },
+  );
 
   app.patch("/v1/users/:user_id/settings", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = idParams.parse(request.params);
@@ -335,14 +345,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
         input_source: z.enum(["text", "voice"]).default("text"),
       })
       .parse(request.body);
-    try {
-      await app.services.subscriptions.assertCanPractice(user_id);
-    } catch (error) {
-      if (error instanceof PaywallError) {
-        return reply.status(403).send({ ...error.payload, request_id: request.id });
-      }
-      throw error;
-    }
+    if (!(await allowPracticeOrSendPaywall(app, user_id, reply, request.id))) return;
     const previous = await app.store.getLatestChatTurn(user_id);
     const result = await app.messageService.practice(
       user_id,
@@ -370,14 +373,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       .object({ user_id: z.coerce.number().int().positive() })
       .parse(request.query);
     const body = z.object({ text: z.string().min(1).max(4000) }).parse(request.body);
-    try {
-      await app.services.subscriptions.assertCanPractice(user_id);
-    } catch (error) {
-      if (error instanceof PaywallError) {
-        return reply.status(403).send({ ...error.payload, request_id: request.id });
-      }
-      throw error;
-    }
+    if (!(await allowPracticeOrSendPaywall(app, user_id, reply, request.id))) return;
     const result = await app.howToSayService.lookup(user_id, body.text);
     await app.services.subscriptions.recordBillableUsage(user_id, "how_to_say");
     return result;
@@ -387,14 +383,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     const { user_id } = z
       .object({ user_id: z.coerce.number().int().positive() })
       .parse(request.query);
-    try {
-      await app.services.subscriptions.assertCanPractice(user_id);
-    } catch (error) {
-      if (error instanceof PaywallError) {
-        return reply.status(403).send({ ...error.payload, request_id: request.id });
-      }
-      throw error;
-    }
+    if (!(await allowPracticeOrSendPaywall(app, user_id, reply, request.id))) return;
     const settings = await app.store.getSettings(user_id);
     const result = await app.messageService.opener(user_id);
     await app.services.analytics.record("opener.generated", "slovely-rest", user_id, {

@@ -251,19 +251,48 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
-  it("returns paywall payload when service opener is blocked", async () => {
+  it("returns paywall payload when service practice eligibility is blocked", async () => {
     const { PaywallError } = await import("../src/subscription-service.js");
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database);
-    const opener = vi.fn();
-    app.decorate("messageService", { practice: vi.fn(), opener });
-    app.decorate("stt", { transcribe: vi.fn() });
     vi.spyOn(app.services.subscriptions, "assertCanPractice").mockRejectedValue(
       new PaywallError({
         detail: "Payment required",
         paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
       }),
     );
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/users/42/practice-eligibility",
+      headers: { authorization: "Bearer token" },
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({
+      paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+    });
+    await app.close();
+  });
+
+  it("returns paywall payload when service opener is blocked", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ count: "0" }] })
+      .mockResolvedValueOnce({ rows: [{ count: "10" }] })
+      .mockResolvedValueOnce({ rows: [{ ui_lang: "en" }] });
+    const database = { pool: { query }, db: {} } as unknown as Database;
+    const blockedConfig = loadConfig({
+      DATABASE_URL: "postgresql://localhost/slovely",
+      REST_API_TOKEN: "token",
+      JWT_SECRET: "0123456789abcdef",
+      OPENROUTER_API_KEY: "openrouter-token",
+      SUBSCRIPTION_CHECKOUT_FALLBACK_URL: "https://checkout.test",
+    });
+    const app = createApp(blockedConfig, database);
+    const opener = vi.fn();
+    app.decorate("messageService", { practice: vi.fn(), opener });
+    app.decorate("stt", { transcribe: vi.fn() });
 
     const response = await app.inject({
       method: "POST",
@@ -273,8 +302,13 @@ describe("REST lifecycle", () => {
 
     expect(response.statusCode).toBe(403);
     expect(response.json()).toMatchObject({
-      detail: "Payment required",
-      paywall: { message: "Subscribe to continue", checkout_url: "https://checkout.test" },
+      detail:
+        "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+      paywall: {
+        message:
+          "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.",
+        checkout_url: "https://checkout.test",
+      },
     });
     expect(opener).not.toHaveBeenCalled();
     await app.close();
