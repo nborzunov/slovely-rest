@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 
 import {
   clearOpenThreads,
+  compactLearnerMemory,
   emptyLearnerMemory,
   type LearnerMemory,
 } from "./learner-memory.js";
@@ -28,6 +29,8 @@ import {
   voiceReplyTranscriptions,
 } from "./schema.js";
 
+export { parseCelebratedMilestones } from "./practice-milestones.js";
+
 function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is string => typeof item === "string");
@@ -37,7 +40,7 @@ export function parseLearnerMemory(value: unknown): LearnerMemory {
   if (!value || typeof value !== "object") return emptyLearnerMemory();
   const record = value as Record<string, unknown>;
   const openThreadsRaw = Array.isArray(record.openThreads) ? record.openThreads : [];
-  return {
+  return compactLearnerMemory({
     interests: asStringArray(record.interests),
     goals: asStringArray(record.goals),
     situations: asStringArray(record.situations),
@@ -49,12 +52,7 @@ export function parseLearnerMemory(value: unknown): LearnerMemory {
         return typeof thread.summary === "string" && typeof thread.updatedAt === "string";
       })
       .map((thread) => ({ summary: thread.summary, updatedAt: thread.updatedAt })),
-  };
-}
-
-export function parseCelebratedMilestones(value: unknown): number[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is number => typeof item === "number" && Number.isFinite(item));
+  });
 }
 
 export class Store {
@@ -161,18 +159,6 @@ export class Store {
         .returning();
       return rows[0] ?? this.getSettings(userId);
     });
-  }
-
-  learnerMemoryFromSettings(
-    settings: Awaited<ReturnType<Store["getSettings"]>>,
-  ): LearnerMemory {
-    return parseLearnerMemory(settings.learnerMemory);
-  }
-
-  celebratedMilestonesFromSettings(
-    settings: Awaited<ReturnType<Store["getSettings"]>>,
-  ): number[] {
-    return parseCelebratedMilestones(settings.celebratedMilestones);
   }
 
   /** Re-enable first-time correction guidance after a Day 30 return. */
