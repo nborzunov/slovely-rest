@@ -36,6 +36,7 @@ export type InMemoryChatTurn = {
   inputSource: string;
   userContent: string;
   aiReplyText: string;
+  correction: Record<string, unknown> | null;
   hasAudio: boolean;
   createdAt: Date;
 };
@@ -112,12 +113,43 @@ export function createInMemoryStore(
         inputSource: input.inputSource,
         userContent: input.userContent,
         aiReplyText: input.aiReplyText,
+        correction: (input.correction as Record<string, unknown> | null) ?? null,
         hasAudio: input.hasAudio,
         createdAt: input.createdAt ?? new Date(),
       });
       return state.chatTurns.length;
     },
     getLatestChatTurn: async () => null,
+    listPracticeTurnsForUser: async (userId, limit = 100) =>
+      state.chatTurns
+        .filter((turn) => turn.userId === userId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .slice(0, limit)
+        .map((turn) => ({
+          learner_input: turn.userContent,
+          correction_summary: turn.correction,
+          tutor_reply: turn.aiReplyText,
+          voice: turn.inputSource === "voice",
+          created_at: turn.createdAt.toISOString(),
+        })),
+    listHowToSayQueriesForUser: async (userId, limit = 100) =>
+      state.operationAttempts
+        .filter(
+          (attempt) =>
+            attempt.userId === userId &&
+            attempt.operation === "how_to_say" &&
+            typeof attempt.details?.query === "string",
+        )
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .slice(0, limit)
+        .map((attempt) => ({
+          query: String(attempt.details?.query ?? ""),
+          phrase_text:
+            typeof attempt.details?.phrase_text === "string" ? attempt.details.phrase_text : "",
+          translation:
+            typeof attempt.details?.translation === "string" ? attempt.details.translation : "",
+          created_at: attempt.createdAt.toISOString(),
+        })),
     getOverviewProductPulse: async (days = 7) => {
       const since = Date.now() - days * 86_400_000;
       const turns = state.chatTurns.filter((turn) => turn.createdAt.getTime() >= since);

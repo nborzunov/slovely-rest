@@ -96,6 +96,11 @@ export class HowToSayService {
         userId,
         operation: "how_to_say",
         status: "success",
+        details: {
+          query: cleaned,
+          phrase_text: generated.value.phrase,
+          translation: generated.value.translation,
+        },
       });
 
       return {
@@ -111,6 +116,7 @@ export class HowToSayService {
         operation: "how_to_say",
         status: "fail",
         errorMessage: error instanceof Error ? error.message : "How-to-Say lookup failed",
+        details: { query: cleaned },
       });
       throw error;
     }

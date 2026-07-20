@@ -2367,10 +2367,10 @@ export interface components {
         UserDetailResponse: {
             user: components["schemas"]["UserRecord"];
             settings: components["schemas"]["UserSettings"];
-            /** History */
-            history?: {
-                [key: string]: unknown;
-            }[];
+            /** Practice Turns */
+            practice_turns?: components["schemas"]["PracticeTurnDebug"][];
+            /** How-to-Say Queries */
+            how_to_say_queries?: components["schemas"]["HowToSayQueryDebug"][];
             /** Is Premium */
             is_premium?: boolean;
             /** Billable Usage */
@@ -2379,10 +2379,38 @@ export interface components {
             subscriptions?: components["schemas"]["SubscriptionRecord"][];
             /** Total Messages */
             total_messages?: number;
-            /** Recent Turns */
-            recent_turns?: {
+        };
+        /** PracticeTurnDebug */
+        PracticeTurnDebug: {
+            /** Learner Input */
+            learner_input: string;
+            /** Correction Summary */
+            correction_summary?: {
                 [key: string]: unknown;
-            }[];
+            } | null;
+            /** Tutor Reply */
+            tutor_reply: string;
+            /** Voice */
+            voice: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** HowToSayQueryDebug */
+        HowToSayQueryDebug: {
+            /** Query */
+            query: string;
+            /** Phrase Text */
+            phrase_text: string;
+            /** Translation */
+            translation: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** UserListResponse */
         UserListResponse: {

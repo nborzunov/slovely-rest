@@ -295,15 +295,19 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
     const { user_id } = z.object({ user_id: z.coerce.number().int() }).parse(request.params);
     const user = (await app.store.query("SELECT * FROM users WHERE id=$1", [user_id])).rows[0];
     if (!user) return reply.status(404).send({ detail: "User not found" });
-    const [isPremium, billableUsage, subscriptions] = await Promise.all([
-      app.services.subscriptions.isPremium(user_id),
-      app.services.subscriptions.getLifetimeBillableUsage(user_id),
-      app.services.subscriptions.listSubscriptions(user_id),
-    ]);
+    const [isPremium, billableUsage, subscriptions, practiceTurns, howToSayQueries] =
+      await Promise.all([
+        app.services.subscriptions.isPremium(user_id),
+        app.services.subscriptions.getLifetimeBillableUsage(user_id),
+        app.services.subscriptions.listSubscriptions(user_id),
+        app.store.listPracticeTurnsForUser(user_id),
+        app.store.listHowToSayQueriesForUser(user_id),
+      ]);
     return {
       user,
       settings: await app.store.getSettings(user_id),
-      history: await app.store.getHistory(user_id),
+      practice_turns: practiceTurns,
+      how_to_say_queries: howToSayQueries,
       is_premium: isPremium,
       billable_usage: billableUsage,
       subscriptions: subscriptions.map((subscription) => ({

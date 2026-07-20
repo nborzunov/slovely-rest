@@ -63,6 +63,21 @@ export function parseLearnerMemory(value: unknown): LearnerMemory {
   });
 }
 
+export type PracticeTurnDebug = {
+  learner_input: string;
+  correction_summary: Record<string, unknown> | null;
+  tutor_reply: string;
+  voice: boolean;
+  created_at: string;
+};
+
+export type HowToSayQueryDebug = {
+  query: string;
+  phrase_text: string;
+  translation: string;
+  created_at: string;
+};
+
 /** Public Store surface — Postgres and in-memory adapters satisfy this seam. */
 export type StorePort = {
   [K in keyof Store as Store[K] extends (...args: never[]) => unknown ? K : never]: Store[K];
@@ -291,6 +306,47 @@ export class Store {
       .orderBy(desc(chatTurns.id))
       .limit(1);
     return rows[0] ?? null;
+  }
+
+  async listPracticeTurnsForUser(userId: number, limit = 100): Promise<PracticeTurnDebug[]> {
+    const rows = await this.db
+      .select()
+      .from(chatTurns)
+      .where(eq(chatTurns.userId, userId))
+      .orderBy(chatTurns.createdAt, chatTurns.id)
+      .limit(limit);
+    return rows.map((row) => ({
+      learner_input: row.userContent,
+      correction_summary: (row.correction as PracticeTurnDebug["correction_summary"]) ?? null,
+      tutor_reply: row.aiReplyText,
+      voice: row.inputSource === "voice",
+      created_at: row.createdAt.toISOString(),
+    }));
+  }
+
+  async listHowToSayQueriesForUser(userId: number, limit = 100): Promise<HowToSayQueryDebug[]> {
+    const result = await this.pool.query<{
+      details: Record<string, unknown> | null;
+      created_at: Date;
+    }>(
+      `SELECT details, created_at
+       FROM operation_attempts
+       WHERE user_id = $1
+         AND operation = 'how_to_say'
+         AND details ? 'query'
+       ORDER BY created_at ASC, id ASC
+       LIMIT $2`,
+      [userId, limit],
+    );
+    return result.rows.map((row) => {
+      const details = row.details ?? {};
+      return {
+        query: String(details.query ?? ""),
+        phrase_text: typeof details.phrase_text === "string" ? details.phrase_text : "",
+        translation: typeof details.translation === "string" ? details.translation : "",
+        created_at: row.created_at.toISOString(),
+      };
+    });
   }
 
   async putVoiceTranscription(
