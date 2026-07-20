@@ -2,6 +2,7 @@ import { emptyLearnerMemory, type LearnerMemory } from "../src/learner-memory.js
 import type { StorePort } from "../src/store.js";
 import {
   mergeReliabilityCounts,
+  type FinalizeOperationAttemptInput,
   type OperationAttemptInput,
   type ReliabilityFailure,
 } from "../src/tracked-operations.js";
@@ -30,11 +31,31 @@ export type InMemoryOperationAttempt = OperationAttemptInput & {
   createdAt: Date;
 };
 
+export type InMemoryChatTurn = {
+  userId: number;
+  inputSource: string;
+  userContent: string;
+  aiReplyText: string;
+  hasAudio: boolean;
+  createdAt: Date;
+};
+
+export type InMemorySubscription = {
+  userId: number;
+  provider: string;
+  providerId: string;
+  status: string;
+  expiresAt: Date;
+  createdAt: Date;
+};
+
 export type InMemoryStoreState = {
   settings: InMemorySettings;
   patterns: Map<string, { occurrenceCount: number; firstExplanation: string | null }>;
   history: { role: "user" | "assistant"; content: string }[];
   operationAttempts: InMemoryOperationAttempt[];
+  chatTurns: InMemoryChatTurn[];
+  subscriptions: InMemorySubscription[];
 };
 
 export function defaultInMemorySettings(
@@ -74,6 +95,8 @@ export function createInMemoryStore(
     patterns: new Map(),
     history: [],
     operationAttempts: [],
+    chatTurns: [],
+    subscriptions: [],
   };
 
   const implemented: Partial<StorePort> = {
@@ -83,8 +106,40 @@ export function createInMemoryStore(
     appendHistory: async (_userId, role, content) => {
       state.history.push({ role, content });
     },
-    recordChatTurn: async () => 1,
+    recordChatTurn: async (input) => {
+      state.chatTurns.push({
+        userId: input.userId,
+        inputSource: input.inputSource,
+        userContent: input.userContent,
+        aiReplyText: input.aiReplyText,
+        hasAudio: input.hasAudio,
+        createdAt: input.createdAt ?? new Date(),
+      });
+      return state.chatTurns.length;
+    },
     getLatestChatTurn: async () => null,
+    getOverviewProductPulse: async (days = 7) => {
+      const since = Date.now() - days * 86_400_000;
+      const turns = state.chatTurns.filter((turn) => turn.createdAt.getTime() >= since);
+      const learners = new Set(turns.map((turn) => turn.userId));
+      const now = Date.now();
+      const active = state.subscriptions.filter(
+        (sub) => sub.status === "active" && sub.expiresAt.getTime() > now,
+      );
+      const created = state.subscriptions.filter((sub) => sub.createdAt.getTime() >= since);
+      return {
+        recentlyActiveLearners: learners.size,
+        practiceTurns: turns.length,
+        activeSubscriptions: active.length,
+        newSubscriptions: created.length,
+      };
+    },
+    countOpenOperationFailures: async (hours = 24) => {
+      const since = Date.now() - hours * 3_600_000;
+      return state.operationAttempts.filter(
+        (attempt) => attempt.status === "fail" && attempt.createdAt.getTime() >= since,
+      ).length;
+    },
     patchSettings: async (_userId, patch) => {
       state.settings = { ...state.settings, ...patch };
       return { ...state.settings } as Awaited<ReturnType<StorePort["getSettings"]>>;
@@ -138,6 +193,37 @@ export function createInMemoryStore(
         createdAt: new Date(),
       });
     },
+    finalizeOperationAttempt: async (input: FinalizeOperationAttemptInput) => {
+      const patchDetails = input.details ?? {};
+      if (input.sessionId) {
+        const match = [...state.operationAttempts]
+          .reverse()
+          .find(
+            (attempt) =>
+              attempt.operation === input.operation &&
+              attempt.status === "started" &&
+              attempt.details?.session_id === input.sessionId,
+          );
+        if (match) {
+          match.status = input.status;
+          match.errorMessage = input.errorMessage ?? null;
+          match.details = { ...(match.details ?? {}), ...patchDetails };
+          return;
+        }
+      }
+      state.operationAttempts.push({
+        userId: input.userId ?? null,
+        operation: input.operation,
+        status: input.status,
+        errorMessage: input.errorMessage ?? null,
+        details: {
+          ...patchDetails,
+          ...(input.sessionId ? { session_id: input.sessionId } : {}),
+        },
+        id: state.operationAttempts.length + 1,
+        createdAt: new Date(),
+      });
+    },
     getReliabilitySummary: async (hours = 24) => {
       const since = Date.now() - hours * 3_600_000;
       const counts = new Map<
@@ -154,7 +240,7 @@ export function createInMemoryStore(
         };
         current.attempts += 1;
         if (attempt.status === "success") current.successes += 1;
-        else current.failures += 1;
+        else if (attempt.status === "fail") current.failures += 1;
         counts.set(attempt.operation, current);
       }
       return mergeReliabilityCounts([...counts.values()]);

@@ -24,7 +24,7 @@ if (!(await checkMigrationState(database.pool))) {
 }
 
 const store = new Store(database.db, database.pool);
-const services = createPlatformServices(database.pool, config);
+const services = createPlatformServices(database.pool, config, store);
 const messageService = await MessageService.create(
   config,
   store,

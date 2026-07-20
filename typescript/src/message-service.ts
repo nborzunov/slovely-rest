@@ -18,7 +18,7 @@ import {
   type LearnerMemory,
   type OpenThread,
 } from "./learner-memory.js";
-import { OpenRouterGateway } from "./openrouter.js";
+import { OpenRouterGateway, type LlmResult } from "./openrouter.js";
 import {
   encouragementAllowed,
   milestonePromptInstruction,
@@ -599,14 +599,39 @@ export class MessageService {
       await this.store.patchSettings(userId, { awaitingTopicChangeOpener: false });
     }
     const learnerMemory = parseLearnerMemory(settings.learnerMemory);
-    const result = await this.llm.generate<string>({
-      purpose: "conversation",
-      messages: [
-        {
-          role: "system",
-          content: openerPrompt(this.prompts.opener, settings, learnerMemory),
-        },
-      ],
+    let result: LlmResult<string>;
+    try {
+      result = await this.llm.generate<string>({
+        purpose: "conversation",
+        messages: [
+          {
+            role: "system",
+            content: openerPrompt(this.prompts.opener, settings, learnerMemory),
+          },
+        ],
+      });
+    } catch (error) {
+      await this.store.recordOperationAttempt({
+        userId,
+        operation: "opener",
+        status: "fail",
+        errorMessage: errorMessage(error),
+      });
+      throw error;
+    }
+    if (!result.value?.trim()) {
+      await this.store.recordOperationAttempt({
+        userId,
+        operation: "opener",
+        status: "fail",
+        errorMessage: "Opener produced no usable output",
+      });
+      throw new Error("Opener produced no usable output");
+    }
+    await this.store.recordOperationAttempt({
+      userId,
+      operation: "opener",
+      status: "success",
     });
     await this.telemetry("conversation", result);
     await this.store.appendHistory(userId, "assistant", result.value);
@@ -618,8 +643,22 @@ export class MessageService {
       try {
         const speed = { slow: 0.9, normal: 1, fast: 1.1 }[settings.voiceSpeed] ?? 1;
         audio = await synthesizeSlovenian(this.config, result.value, speed, this.fetchImpl);
-      } catch {
+      } catch (error) {
         ttsFailed = true;
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "tts",
+          status: "fail",
+          errorMessage: errorMessage(error),
+        });
+      }
+      if (!ttsFailed) {
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "tts",
+          status: audio ? "success" : "fail",
+          ...(audio ? {} : { errorMessage: "TTS produced no audio" }),
+        });
       }
     }
 
@@ -630,7 +669,7 @@ export class MessageService {
       ...(audio ? { reply_audio_base64: Buffer.from(audio).toString("base64") } : {}),
       tts_failed: ttsFailed,
       timings: {
-        ...(audio ? { tts_ms: Math.round(performance.now() - ttsStarted) } : {}),
+        ...(audio || ttsFailed ? { tts_ms: Math.round(performance.now() - ttsStarted) } : {}),
       },
       integration_errors: [],
     };

@@ -1578,36 +1578,22 @@ export interface components {
         };
         /** DashboardResponse */
         DashboardResponse: {
-            /** Dau */
-            dau: number;
-            /** Wau */
-            wau: number;
-            /** Mau */
-            mau: number;
-            /** Total Users */
-            total_users: number;
-            /** New Users 7D */
-            new_users_7d: number;
-            /** Messages Today */
-            messages_today: number;
-            /** Settings Distributions */
-            settings_distributions: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
-            /** Usage Mix */
-            usage_mix: {
-                [key: string]: number;
-            };
-            /** Retention */
-            retention: {
-                [key: string]: unknown;
-            }[];
-            /** Product Metrics */
-            product_metrics?: {
-                [key: string]: unknown;
-            };
+            /** Window Days */
+            window_days: number;
+            /** Recently Active Learners */
+            recently_active_learners: number;
+            /** Practice Turns */
+            practice_turns: number;
+            /** Active Subscriptions */
+            active_subscriptions: number;
+            /** New Subscriptions */
+            new_subscriptions: number;
+            /** Reliability Window Hours */
+            reliability_window_hours: number;
+            /** Operations */
+            operations: components["schemas"]["ReliabilityOperationSummary"][];
+            /** Open Failures */
+            open_failures: number;
             /** Bot Private */
             bot_private: boolean;
         };

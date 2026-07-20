@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Database } from "../src/database.js";
+import { createInMemoryStore } from "../testing/in-memory-store.js";
 
 const config = loadConfig({
   DATABASE_URL: "postgresql://localhost/slovely",
@@ -165,65 +166,112 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
-  it("returns every dashboard metric required by the admin pages", async () => {
-    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
-    const app = createApp(config, database);
-    vi.spyOn(app.services.runtimeConfig, "get").mockResolvedValue("false");
-    vi.spyOn(app.store, "thirtyDayPracticeRetention").mockResolvedValue({
-      eligible: 20,
-      retained: 8,
-      rate: 0.4,
+  it("returns a 7-day Overview product pulse without DAU/WAU/MAU stubs", async () => {
+    const { store, state } = createInMemoryStore();
+    const now = new Date();
+    state.chatTurns.push(
+      {
+        userId: 1,
+        inputSource: "text",
+        userContent: "Dober dan",
+        aiReplyText: "Živijo!",
+        hasAudio: false,
+        createdAt: now,
+      },
+      {
+        userId: 2,
+        inputSource: "voice",
+        userContent: "Kako si?",
+        aiReplyText: "Dobro, hvala.",
+        hasAudio: true,
+        createdAt: now,
+      },
+      {
+        userId: 1,
+        inputSource: "text",
+        userContent: "Kaj delaš?",
+        aiReplyText: "Učim se.",
+        hasAudio: false,
+        createdAt: now,
+      },
+    );
+    state.subscriptions.push(
+      {
+        userId: 3,
+        provider: "stripe",
+        providerId: "sub_active",
+        status: "active",
+        expiresAt: new Date(now.getTime() + 86_400_000),
+        createdAt: now,
+      },
+      {
+        userId: 4,
+        provider: "stripe",
+        providerId: "sub_old",
+        status: "canceled",
+        expiresAt: new Date(now.getTime() - 86_400_000),
+        createdAt: new Date(now.getTime() - 30 * 86_400_000),
+      },
+    );
+    await store.recordOperationAttempt({
+      userId: 1,
+      operation: "correction",
+      status: "success",
     });
-    const query = vi.spyOn(app.store, "query");
-    query
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            dau: "3",
-            wau: "8",
-            mau: "20",
-            total_users: "25",
-            new_users_7d: "4",
-            messages_today: "11",
-            completed_practices_7d: "7",
-            errors_24h: "2",
-          },
-        ],
-        rowCount: 1,
-      } as never)
-      .mockResolvedValueOnce({ rows: [{ input_source: "voice", count: 6 }], rowCount: 1 } as never)
-      .mockResolvedValueOnce({ rows: [], rowCount: 0 } as never);
+    await store.recordOperationAttempt({
+      userId: 2,
+      operation: "tts",
+      status: "fail",
+      errorMessage: "TTS unavailable",
+    });
+
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database, { store });
+    vi.spyOn(app.services.runtimeConfig, "get").mockResolvedValue("false");
+
     const response = await app.inject({
       method: "GET",
       url: "/v1/admin/dashboard",
       headers: { authorization: "Bearer token" },
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({
-      dau: 3,
-      wau: 8,
-      mau: 20,
-      total_users: 25,
-      new_users_7d: 4,
-      messages_today: 11,
-      usage_mix: { voice: 6 },
-      retention: [
-        {
-          metric_key: "thirty_day_practice_retention",
-          eligible: 20,
-          retained: 8,
-          rate: 0.4,
-        },
-      ],
-      product_metrics: {
-        completed_practices_7d: 7,
-        integration_errors_24h: 2,
-        thirty_day_practice_retention_eligible: 20,
-        thirty_day_practice_retention_retained: 8,
-        thirty_day_practice_retention_rate: 0.4,
-      },
+    const body = response.json<Record<string, unknown>>();
+    expect(body).toMatchObject({
+      window_days: 7,
+      recently_active_learners: 2,
+      practice_turns: 3,
+      active_subscriptions: 1,
+      new_subscriptions: 1,
+      reliability_window_hours: 24,
+      open_failures: 1,
       bot_private: false,
     });
+    expect(body).not.toHaveProperty("dau");
+    expect(body).not.toHaveProperty("wau");
+    expect(body).not.toHaveProperty("mau");
+    expect(body).not.toHaveProperty("settings_distributions");
+    expect(body).not.toHaveProperty("usage_mix");
+    expect(body).not.toHaveProperty("product_metrics");
+    expect(body).not.toHaveProperty("retention");
+    const operations = body.operations as Array<{
+      operation: string;
+      attempts: number;
+      successes: number;
+      failures: number;
+    }>;
+    expect(operations.map((row) => row.operation)).toEqual([
+      "stt",
+      "correction",
+      "conversation",
+      "tts",
+      "how_to_say",
+      "opener",
+      "daily_phrase_generation",
+      "subscription_checkout",
+    ]);
+    const byOp = Object.fromEntries(operations.map((row) => [row.operation, row]));
+    expect(byOp.correction).toMatchObject({ attempts: 1, successes: 1, failures: 0 });
+    expect(byOp.tts).toMatchObject({ attempts: 1, successes: 0, failures: 1 });
     await app.close();
   });
 
@@ -276,6 +324,7 @@ describe("REST lifecycle", () => {
   });
 
   it("returns paywall payload when service opener is blocked", async () => {
+    const { store } = createInMemoryStore();
     const query = vi
       .fn()
       .mockResolvedValueOnce({ rows: [{ count: "0" }] })
@@ -290,10 +339,12 @@ describe("REST lifecycle", () => {
       OPENROUTER_API_KEY: "openrouter-token",
       SUBSCRIPTION_CHECKOUT_FALLBACK_URL: "https://checkout.test",
     });
-    const app = createApp(blockedConfig, database);
     const opener = vi.fn();
-    app.decorate("messageService", { practice: vi.fn(), opener });
-    app.decorate("stt", { transcribe: vi.fn() });
+    const app = createApp(blockedConfig, database, {
+      store,
+      messageService: { practice: vi.fn(), opener },
+      stt: { transcribe: vi.fn() } as never,
+    });
 
     const response = await app.inject({
       method: "POST",

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 
 import type { Pool } from "pg";
 
-import { SubscriptionService } from "./subscription-service.js";
+import { SubscriptionService, type OperationAttemptWriter } from "./subscription-service.js";
 import type { RestConfig } from "./config.js";
 
 export class RuntimeConfigService {
@@ -90,12 +90,23 @@ export type PlatformServices = {
   subscriptions: SubscriptionService;
 };
 
-export function createPlatformServices(pool: Pool, config: RestConfig): PlatformServices {
+export function createPlatformServices(
+  pool: Pool,
+  config: RestConfig,
+  attempts?: OperationAttemptWriter,
+): PlatformServices {
   return {
     runtimeConfig: new RuntimeConfigService(pool),
     accessControl: new AccessControlService(pool),
     analytics: new AnalyticsService(pool),
     rollouts: new FeatureRolloutService(pool),
-    subscriptions: new SubscriptionService(pool, config.stripe),
+    subscriptions: new SubscriptionService(
+      pool,
+      config.stripe,
+      "locales",
+      fetch,
+      () => new Date(),
+      attempts,
+    ),
   };
 }

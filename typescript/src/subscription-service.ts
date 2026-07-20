@@ -3,8 +3,17 @@ import crypto from "node:crypto";
 import type { Pool } from "pg";
 
 import { LocaleCatalog } from "./locale-catalog.js";
+import type {
+  FinalizeOperationAttemptInput,
+  OperationAttemptInput,
+} from "./tracked-operations.js";
 
 export const FREE_TRIAL_BILLABLE_LIMIT = 10;
+
+export type OperationAttemptWriter = {
+  recordOperationAttempt(input: OperationAttemptInput): Promise<void>;
+  finalizeOperationAttempt(input: FinalizeOperationAttemptInput): Promise<void>;
+};
 
 export type RetentionOfferTrigger = "day_7" | "subscription_cancellation";
 
@@ -73,6 +82,7 @@ export class PaywallError extends Error {
 }
 
 type StripeCheckoutSession = {
+  id?: string;
   url?: string | null;
 };
 
@@ -128,6 +138,7 @@ export class SubscriptionService {
     localesDir = "locales",
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => Date = () => new Date(),
+    private readonly attempts?: OperationAttemptWriter,
   ) {
     this.locales = new LocaleCatalog(localesDir);
   }
@@ -339,7 +350,16 @@ export class SubscriptionService {
     const priceId =
       term === "year" ? (this.stripe.yearlyPriceId ?? this.stripe.priceId) : this.stripe.priceId;
     if (!this.stripe.secretKey || !priceId) {
-      return this.stripe.checkoutFallbackUrl ?? null;
+      const fallback = this.stripe.checkoutFallbackUrl ?? null;
+      if (fallback) {
+        await this.recordCheckoutStarted(userId, {
+          fallback: true,
+          term,
+        });
+      } else {
+        await this.recordCheckoutFailed(userId, "Subscription checkout is unavailable");
+      }
+      return fallback;
     }
     const activeOffer = await this.getActiveRetentionOffer(userId);
     const body = new URLSearchParams({
@@ -367,9 +387,25 @@ export class SubscriptionService {
       },
       body,
     });
-    if (!response.ok) return this.stripe.checkoutFallbackUrl ?? null;
+    if (!response.ok) {
+      const fallback = this.stripe.checkoutFallbackUrl ?? null;
+      await this.recordCheckoutFailed(
+        userId,
+        `Stripe checkout session failed (${response.status})`,
+      );
+      return fallback;
+    }
     const session = (await response.json()) as StripeCheckoutSession;
-    return session.url ?? this.stripe.checkoutFallbackUrl ?? null;
+    const checkoutUrl = session.url ?? this.stripe.checkoutFallbackUrl ?? null;
+    if (!checkoutUrl) {
+      await this.recordCheckoutFailed(userId, "Stripe checkout session returned no URL");
+      return null;
+    }
+    await this.recordCheckoutStarted(userId, {
+      term,
+      ...(session.id ? { session_id: session.id } : { fallback: !session.url }),
+    });
+    return checkoutUrl;
   }
 
   verifyStripeWebhookSignature(payload: string, signatureHeader: string): boolean {
@@ -401,6 +437,10 @@ export class SubscriptionService {
     const event = JSON.parse(payload) as StripeWebhookEvent;
     if (event.type === "checkout.session.completed") {
       await this.handleCheckoutCompleted(event.data.object);
+      return;
+    }
+    if (event.type === "checkout.session.expired") {
+      await this.handleCheckoutExpired(event.data.object);
       return;
     }
     if (
@@ -503,20 +543,83 @@ export class SubscriptionService {
         : {};
     const userId = Number(metadata.user_id ?? object.client_reference_id);
     const subscriptionId = object.subscription;
+    const sessionId = typeof object.id === "string" ? object.id : undefined;
     if (!Number.isFinite(userId) || typeof subscriptionId !== "string") return;
     const subscription = await this.fetchStripeSubscription(subscriptionId);
     if (!subscription) return;
+    const entitlementActive = subscription.status === "active";
     await this.upsertSubscription({
       userId,
       provider: "stripe",
       providerId: subscription.id,
-      status: subscription.status === "active" ? "active" : subscription.status,
+      status: entitlementActive ? "active" : subscription.status,
       expiresAt: new Date(subscription.current_period_end * 1000),
     });
     const offerId = Number(metadata.retention_offer_id);
     if (Number.isFinite(offerId)) {
       await this.markRetentionOfferRedeemed(offerId);
     }
+    if (entitlementActive) {
+      await this.finalizeCheckoutAttempt({
+        userId,
+        status: "success",
+        ...(sessionId ? { sessionId } : {}),
+        details: { subscription_id: subscription.id },
+      });
+    }
+  }
+
+  private async handleCheckoutExpired(object: Record<string, unknown>): Promise<void> {
+    const metadata =
+      typeof object.metadata === "object" && object.metadata !== null
+        ? (object.metadata as Record<string, unknown>)
+        : {};
+    const userId = Number(metadata.user_id ?? object.client_reference_id);
+    const sessionId = typeof object.id === "string" ? object.id : undefined;
+    await this.finalizeCheckoutAttempt({
+      ...(Number.isFinite(userId) ? { userId } : {}),
+      status: "fail",
+      errorMessage: "Checkout session expired or canceled",
+      ...(sessionId ? { sessionId } : {}),
+    });
+  }
+
+  private async recordCheckoutStarted(
+    userId: number,
+    details: Record<string, unknown>,
+  ): Promise<void> {
+    await this.attempts?.recordOperationAttempt({
+      userId,
+      operation: "subscription_checkout",
+      status: "started",
+      details,
+    });
+  }
+
+  private async recordCheckoutFailed(userId: number, errorMessage: string): Promise<void> {
+    await this.attempts?.recordOperationAttempt({
+      userId,
+      operation: "subscription_checkout",
+      status: "fail",
+      errorMessage,
+    });
+  }
+
+  private async finalizeCheckoutAttempt(input: {
+    userId?: number;
+    status: "success" | "fail";
+    sessionId?: string;
+    errorMessage?: string;
+    details?: Record<string, unknown>;
+  }): Promise<void> {
+    await this.attempts?.finalizeOperationAttempt({
+      operation: "subscription_checkout",
+      status: input.status,
+      ...(input.userId !== undefined ? { userId: input.userId } : {}),
+      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+      ...(input.errorMessage ? { errorMessage: input.errorMessage } : {}),
+      ...(input.details ? { details: input.details } : {}),
+    });
   }
 
   private async handleSubscriptionChanged(object: Record<string, unknown>): Promise<void> {

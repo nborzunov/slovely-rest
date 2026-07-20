@@ -5,6 +5,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Database } from "../src/database.js";
 import type { SttProvider } from "../src/speech.js";
+import { createInMemoryStore } from "../testing/in-memory-store.js";
 
 const PREMIUM_CARD_EN =
   "✨ Continue with Premium\n\nYou've used all 10 free practice turns. Subscribe to keep chatting with Slovely.";
@@ -41,9 +42,11 @@ function stubStt(): SttProvider {
 
 describe("user routes", () => {
   it("returns live Premium card paywall for authenticated web practice over quota", async () => {
+    const { store } = createInMemoryStore();
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
     const practice = vi.fn();
     const app = createApp(config, database, {
+      store,
       messageService: { practice, opener: vi.fn() },
       stt: stubStt(),
     });
@@ -69,9 +72,11 @@ describe("user routes", () => {
   });
 
   it("returns live Premium card when opener is requested without remaining practice turns", async () => {
+    const { store } = createInMemoryStore();
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
     const opener = vi.fn();
     const app = createApp(config, database, {
+      store,
       messageService: { practice: vi.fn(), opener },
       stt: stubStt(),
     });
@@ -91,8 +96,10 @@ describe("user routes", () => {
   });
 
   it("blocks checkout generation for premium users", async () => {
+    const { store } = createInMemoryStore();
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const app = createApp(config, database, {
+      store,
       messageService: { practice: vi.fn(), opener: vi.fn() },
       stt: stubStt(),
     });
@@ -109,9 +116,11 @@ describe("user routes", () => {
   });
 
   it("returns live Premium card when web How-to-Say is blocked", async () => {
+    const { store } = createInMemoryStore();
     const database = { pool: exhaustedTrialPool(), db: {} } as unknown as Database;
     const lookup = vi.fn();
     const app = createApp(config, database, {
+      store,
       messageService: { practice: vi.fn(), opener: vi.fn() },
       howToSayService: { lookup },
       stt: stubStt(),
@@ -133,6 +142,7 @@ describe("user routes", () => {
   });
 
   it("records How-to-Say as billable usage without a Practice Turn", async () => {
+    const { store } = createInMemoryStore();
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
     const lookup = vi.fn().mockResolvedValue({
       query: "cheers",
@@ -142,6 +152,7 @@ describe("user routes", () => {
       card_html: "card",
     });
     const app = createApp(config, database, {
+      store,
       messageService: { practice: vi.fn(), opener: vi.fn() },
       howToSayService: { lookup },
       stt: stubStt(),

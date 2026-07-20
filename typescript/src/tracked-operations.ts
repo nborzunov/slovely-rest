@@ -11,12 +11,21 @@ export const TRACKED_OPERATION_CATALOG = [
 
 export type TrackedOperationKey = (typeof TRACKED_OPERATION_CATALOG)[number]["key"];
 
-export type OperationAttemptStatus = "success" | "fail";
+export type OperationAttemptStatus = "started" | "success" | "fail";
 
 export type OperationAttemptInput = {
   userId?: number | null;
   operation: TrackedOperationKey;
   status: OperationAttemptStatus;
+  errorMessage?: string | null;
+  details?: Record<string, unknown>;
+};
+
+export type FinalizeOperationAttemptInput = {
+  operation: TrackedOperationKey;
+  status: "success" | "fail";
+  sessionId?: string;
+  userId?: number | null;
   errorMessage?: string | null;
   details?: Record<string, unknown>;
 };

@@ -31,6 +31,7 @@ import {
 } from "./schema.js";
 import {
   mergeReliabilityCounts,
+  type FinalizeOperationAttemptInput,
   type OperationAttemptInput,
   type ReliabilityFailure,
   type ReliabilityOperationSummary,
@@ -806,6 +807,55 @@ export class Store {
     return this.pool.query<Row>(sql, values);
   }
 
+  async getOverviewProductPulse(days = 7): Promise<{
+    recentlyActiveLearners: number;
+    practiceTurns: number;
+    activeSubscriptions: number;
+    newSubscriptions: number;
+  }> {
+    const since = new Date(Date.now() - days * 86_400_000);
+    const result = await this.pool.query<{
+      recently_active_learners: number;
+      practice_turns: number;
+      active_subscriptions: number;
+      new_subscriptions: number;
+    }>(
+      `SELECT
+         (SELECT COUNT(DISTINCT user_id)::int
+            FROM chat_turns
+           WHERE created_at >= $1) AS recently_active_learners,
+         (SELECT COUNT(*)::int
+            FROM chat_turns
+           WHERE created_at >= $1) AS practice_turns,
+         (SELECT COUNT(*)::int
+            FROM subscriptions
+           WHERE status = 'active'
+             AND expires_at > NOW()) AS active_subscriptions,
+         (SELECT COUNT(*)::int
+            FROM subscriptions
+           WHERE created_at >= $1) AS new_subscriptions`,
+      [since],
+    );
+    const row = result.rows[0];
+    return {
+      recentlyActiveLearners: Number(row?.recently_active_learners ?? 0),
+      practiceTurns: Number(row?.practice_turns ?? 0),
+      activeSubscriptions: Number(row?.active_subscriptions ?? 0),
+      newSubscriptions: Number(row?.new_subscriptions ?? 0),
+    };
+  }
+
+  async countOpenOperationFailures(hours = 24): Promise<number> {
+    const since = new Date(Date.now() - hours * 3_600_000);
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count
+       FROM operation_attempts
+       WHERE status = 'fail' AND created_at >= $1`,
+      [since],
+    );
+    return Number(result.rows[0]?.count ?? 0);
+  }
+
   async recordOperationAttempt(input: OperationAttemptInput): Promise<void> {
     await this.db.insert(operationAttempts).values({
       userId: input.userId ?? null,
@@ -814,6 +864,45 @@ export class Store {
       errorMessage: input.errorMessage ?? null,
       details: input.details ?? {},
       createdAt: new Date(),
+    });
+  }
+
+  async finalizeOperationAttempt(input: FinalizeOperationAttemptInput): Promise<void> {
+    const patchDetails = input.details ?? {};
+    if (input.sessionId) {
+      const updated = await this.pool.query<{ id: number }>(
+        `UPDATE operation_attempts
+         SET status = $1,
+             error_message = $2,
+             details = COALESCE(details, '{}'::jsonb) || $3::jsonb
+         WHERE id = (
+           SELECT id FROM operation_attempts
+           WHERE operation = $4
+             AND status = 'started'
+             AND details->>'session_id' = $5
+           ORDER BY created_at DESC
+           LIMIT 1
+         )
+         RETURNING id`,
+        [
+          input.status,
+          input.errorMessage ?? null,
+          JSON.stringify(patchDetails),
+          input.operation,
+          input.sessionId,
+        ],
+      );
+      if (updated.rows[0]) return;
+    }
+    await this.recordOperationAttempt({
+      userId: input.userId ?? null,
+      operation: input.operation,
+      status: input.status,
+      errorMessage: input.errorMessage ?? null,
+      details: {
+        ...patchDetails,
+        ...(input.sessionId ? { session_id: input.sessionId } : {}),
+      },
     });
   }
 

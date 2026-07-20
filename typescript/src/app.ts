@@ -47,8 +47,9 @@ export function createApp(
   void app.register(cors, { origin: config.allowedOrigins, credentials: true });
   void app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024 } });
   void app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
-  app.decorate("services", domain.services ?? createPlatformServices(database.pool, config));
-  app.decorate("store", domain.store ?? new Store(database.db, database.pool));
+  const store = domain.store ?? new Store(database.db, database.pool);
+  app.decorate("store", store);
+  app.decorate("services", domain.services ?? createPlatformServices(database.pool, config, store));
   if (domain.messageService) app.decorate("messageService", domain.messageService);
   if (domain.phraseService) app.decorate("phraseService", domain.phraseService);
   if (domain.howToSayService) app.decorate("howToSayService", domain.howToSayService);

@@ -80,59 +80,22 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
     database_pool: { min: config.poolMin, max: config.poolMax },
   }));
   app.get("/v1/admin/dashboard", { preHandler: admin }, async () => {
-    const [summary, usage] = await Promise.all([
-      app.store.query<{
-        dau: string;
-        wau: string;
-        mau: string;
-        total_users: string;
-        new_users_7d: string;
-        messages_today: string;
-        completed_practices_7d: string;
-        errors_24h: string;
-      }>(
-        `SELECT
-          (SELECT COUNT(DISTINCT user_id) FROM chat_turns WHERE created_at >= NOW() - INTERVAL '1 day')::text AS dau,
-          (SELECT COUNT(DISTINCT user_id) FROM chat_turns WHERE created_at >= NOW() - INTERVAL '7 days')::text AS wau,
-          (SELECT COUNT(DISTINCT user_id) FROM chat_turns WHERE created_at >= NOW() - INTERVAL '30 days')::text AS mau,
-          (SELECT COUNT(*) FROM users)::text AS total_users,
-          (SELECT COUNT(*) FROM users WHERE first_seen_at >= NOW() - INTERVAL '7 days')::text AS new_users_7d,
-          (SELECT COUNT(*) FROM chat_turns WHERE created_at >= DATE_TRUNC('day', NOW()))::text AS messages_today,
-          (SELECT COUNT(*) FROM practice_turns WHERE status = 'completed' AND created_at >= NOW() - INTERVAL '7 days')::text AS completed_practices_7d,
-          (SELECT COUNT(*) FROM integration_errors WHERE created_at >= NOW() - INTERVAL '24 hours' AND error_type <> 'FallbackUsed')::text AS errors_24h`,
-      ),
-      app.store.query<{ input_source: string; count: number }>(
-        `SELECT input_source, COUNT(*)::int AS count FROM chat_turns
-         WHERE created_at >= NOW() - INTERVAL '30 days'
-         GROUP BY input_source ORDER BY input_source`,
-      ),
+    const windowDays = 7;
+    const reliabilityHours = 24;
+    const [pulse, operations, openFailures] = await Promise.all([
+      app.store.getOverviewProductPulse(windowDays),
+      app.store.getReliabilitySummary(reliabilityHours),
+      app.store.countOpenOperationFailures(reliabilityHours),
     ]);
-    const row = summary.rows[0];
-    const retention = await app.store.thirtyDayPracticeRetention();
     return {
-      dau: Number(row?.dau ?? 0),
-      wau: Number(row?.wau ?? 0),
-      mau: Number(row?.mau ?? 0),
-      total_users: Number(row?.total_users ?? 0),
-      new_users_7d: Number(row?.new_users_7d ?? 0),
-      messages_today: Number(row?.messages_today ?? 0),
-      settings_distributions: {},
-      usage_mix: Object.fromEntries(usage.rows.map((item) => [item.input_source, item.count])),
-      retention: [
-        {
-          metric_key: "thirty_day_practice_retention",
-          eligible: retention.eligible,
-          retained: retention.retained,
-          rate: retention.rate,
-        },
-      ],
-      product_metrics: {
-        completed_practices_7d: Number(row?.completed_practices_7d ?? 0),
-        integration_errors_24h: Number(row?.errors_24h ?? 0),
-        thirty_day_practice_retention_eligible: retention.eligible,
-        thirty_day_practice_retention_retained: retention.retained,
-        thirty_day_practice_retention_rate: retention.rate,
-      },
+      window_days: windowDays,
+      recently_active_learners: pulse.recentlyActiveLearners,
+      practice_turns: pulse.practiceTurns,
+      active_subscriptions: pulse.activeSubscriptions,
+      new_subscriptions: pulse.newSubscriptions,
+      reliability_window_hours: reliabilityHours,
+      operations,
+      open_failures: openFailures,
       bot_private:
         (await app.services.runtimeConfig.get(
           "bot_private",

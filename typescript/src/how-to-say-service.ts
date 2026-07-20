@@ -59,44 +59,60 @@ export class HowToSayService {
     if (!cleaned) {
       throw Object.assign(new Error("How-to-Say query is required"), { statusCode: 422 });
     }
-    const settings = await this.store.getSettings(userId);
-    const languageName = LANGUAGE_NAMES[settings.uiLang] ?? settings.uiLang;
-    const prompt = this.prompt
-      .replace("{query}", cleaned)
-      .replace("{level}", settings.level)
-      .replace("{ui_lang}", settings.uiLang)
-      .replace("{language_name}", languageName);
-    const generated = await this.gateway.generate({
-      purpose: "phrase",
-      messages: [{ role: "user", content: prompt }],
-      schema: howToSaySchema,
-    });
-    await this.telemetry(generated);
+    try {
+      const settings = await this.store.getSettings(userId);
+      const languageName = LANGUAGE_NAMES[settings.uiLang] ?? settings.uiLang;
+      const prompt = this.prompt
+        .replace("{query}", cleaned)
+        .replace("{level}", settings.level)
+        .replace("{ui_lang}", settings.uiLang)
+        .replace("{language_name}", languageName);
+      const generated = await this.gateway.generate({
+        purpose: "phrase",
+        messages: [{ role: "user", content: prompt }],
+        schema: howToSaySchema,
+      });
+      await this.telemetry(generated);
 
-    await this.store.recordLearnerPhrase({
-      userId,
-      phraseText: generated.value.phrase,
-      translation: generated.value.translation,
-      examples: generated.value.examples,
-      localDate: localDateInLjubljana(now),
-      source: "how_to_say",
-    });
+      await this.store.recordLearnerPhrase({
+        userId,
+        phraseText: generated.value.phrase,
+        translation: generated.value.translation,
+        examples: generated.value.examples,
+        localDate: localDateInLjubljana(now),
+        source: "how_to_say",
+      });
 
-    const card_html = formatDailyPhraseCard({
-      phraseText: generated.value.phrase,
-      translation: generated.value.translation,
-      examples: generated.value.examples,
-      includeTip: false,
-      uiLang: settings.uiLang,
-      variant: "how_to_say",
-    });
+      const card_html = formatDailyPhraseCard({
+        phraseText: generated.value.phrase,
+        translation: generated.value.translation,
+        examples: generated.value.examples,
+        includeTip: false,
+        uiLang: settings.uiLang,
+        variant: "how_to_say",
+      });
 
-    return {
-      query: cleaned,
-      phrase_text: generated.value.phrase,
-      translation: generated.value.translation,
-      examples: generated.value.examples,
-      card_html,
-    };
+      await this.store.recordOperationAttempt({
+        userId,
+        operation: "how_to_say",
+        status: "success",
+      });
+
+      return {
+        query: cleaned,
+        phrase_text: generated.value.phrase,
+        translation: generated.value.translation,
+        examples: generated.value.examples,
+        card_html,
+      };
+    } catch (error) {
+      await this.store.recordOperationAttempt({
+        userId,
+        operation: "how_to_say",
+        status: "fail",
+        errorMessage: error instanceof Error ? error.message : "How-to-Say lookup failed",
+      });
+      throw error;
+    }
   }
 }

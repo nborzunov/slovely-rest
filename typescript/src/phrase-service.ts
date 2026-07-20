@@ -87,105 +87,128 @@ export class PhraseService {
       personalizationContext?: string;
     } = {},
   ) {
-    const settings =
-      userId > 0
-        ? await this.store.getSettings(userId)
-        : {
-            level: "intermediate",
-            uiLang: "en",
-          };
-    const history = userId > 0 ? await this.store.learnerPhraseHistory(userId) : [];
-    const feedback =
-      userId > 0
-        ? await this.store.learnerPhraseFeedback(userId)
-        : { moreLikeThis: [] as string[], notForMe: [] as string[] };
-    const conversation =
-      userId > 0 && !options.forceGeneric ? await this.store.getHistory(userId) : [];
-    const thinContext =
-      options.forceGeneric ||
-      (history.length === 0 &&
-        feedback.moreLikeThis.length === 0 &&
-        feedback.notForMe.length === 0 &&
-        conversation.length === 0 &&
-        !options.personalizationContext);
+    const track = userId > 0;
+    try {
+      const settings =
+        userId > 0
+          ? await this.store.getSettings(userId)
+          : {
+              level: "intermediate",
+              uiLang: "en",
+            };
+      const history = userId > 0 ? await this.store.learnerPhraseHistory(userId) : [];
+      const feedback =
+        userId > 0
+          ? await this.store.learnerPhraseFeedback(userId)
+          : { moreLikeThis: [] as string[], notForMe: [] as string[] };
+      const conversation =
+        userId > 0 && !options.forceGeneric ? await this.store.getHistory(userId) : [];
+      const thinContext =
+        options.forceGeneric ||
+        (history.length === 0 &&
+          feedback.moreLikeThis.length === 0 &&
+          feedback.notForMe.length === 0 &&
+          conversation.length === 0 &&
+          !options.personalizationContext);
 
-    const historyText = history.length
-      ? history.map((phrase) => `- ${phrase}`).join("\n")
-      : "(No history)";
-    const personalization = options.forceGeneric
-      ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases. Ignore any stale chat topics or Learner Memory details."
-      : thinContext
-        ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases."
-        : [
-            "Personalize toward this learner's level and prior phrase feedback when helpful.",
-            options.personalizationContext
-              ? `Learner Memory / outreach context:\n${options.personalizationContext}`
-              : "",
-          ]
-            .filter(Boolean)
-            .join("\n");
-    const generatePrompt = this.generatePrompt
-      .replace("{history}", historyText)
-      .replace("{level}", settings.level)
-      .replace("{personalization}", personalization);
-    const candidates = await this.gateway.generate({
-      purpose: "phrase",
-      messages: [
-        {
-          role: "user",
-          content: `${generatePrompt}\nReturn an object with one key named "phrases".`,
-        },
-      ],
-      schema: candidatesSchema,
-    });
-    await this.telemetry(candidates);
-    const numbered = candidates.value.phrases
-      .map((phrase, index) => `${index + 1}. ${phrase}`)
-      .join("\n");
-    const languageName = LANGUAGE_NAMES[settings.uiLang] ?? settings.uiLang;
-    const feedbackBlock = [
-      feedback.moreLikeThis.length
-        ? `More like this:\n${feedback.moreLikeThis.map((p) => `- ${p}`).join("\n")}`
-        : "More like this: (none)",
-      feedback.notForMe.length
-        ? `Not for me:\n${feedback.notForMe.map((p) => `- ${p}`).join("\n")}`
-        : "Not for me: (none)",
-    ].join("\n");
-    const selectPrompt = this.selectPrompt
-      .replace("{phrases}", numbered)
-      .replace("{level}", settings.level)
-      .replace("{ui_lang}", settings.uiLang)
-      .replace("{language_name}", languageName)
-      .replace("{feedback}", feedbackBlock)
-      .replace("{mode}", thinContext ? "generic" : "personalized");
-    const selected = await this.gateway.generate({
-      purpose: "phrase",
-      messages: [{ role: "user", content: selectPrompt }],
-      schema: selectedSchema,
-    });
-    await this.telemetry(selected);
+      const historyText = history.length
+        ? history.map((phrase) => `- ${phrase}`).join("\n")
+        : "(No history)";
+      const personalization = options.forceGeneric
+        ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases. Ignore any stale chat topics or Learner Memory details."
+        : thinContext
+          ? "Context is insufficient for personalization. Generate high-quality generic everyday phrases."
+          : [
+              "Personalize toward this learner's level and prior phrase feedback when helpful.",
+              options.personalizationContext
+                ? `Learner Memory / outreach context:\n${options.personalizationContext}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join("\n");
+      const generatePrompt = this.generatePrompt
+        .replace("{history}", historyText)
+        .replace("{level}", settings.level)
+        .replace("{personalization}", personalization);
+      const candidates = await this.gateway.generate({
+        purpose: "phrase",
+        messages: [
+          {
+            role: "user",
+            content: `${generatePrompt}\nReturn an object with one key named "phrases".`,
+          },
+        ],
+        schema: candidatesSchema,
+      });
+      await this.telemetry(candidates);
+      const numbered = candidates.value.phrases
+        .map((phrase, index) => `${index + 1}. ${phrase}`)
+        .join("\n");
+      const languageName = LANGUAGE_NAMES[settings.uiLang] ?? settings.uiLang;
+      const feedbackBlock = [
+        feedback.moreLikeThis.length
+          ? `More like this:\n${feedback.moreLikeThis.map((p) => `- ${p}`).join("\n")}`
+          : "More like this: (none)",
+        feedback.notForMe.length
+          ? `Not for me:\n${feedback.notForMe.map((p) => `- ${p}`).join("\n")}`
+          : "Not for me: (none)",
+      ].join("\n");
+      const selectPrompt = this.selectPrompt
+        .replace("{phrases}", numbered)
+        .replace("{level}", settings.level)
+        .replace("{ui_lang}", settings.uiLang)
+        .replace("{language_name}", languageName)
+        .replace("{feedback}", feedbackBlock)
+        .replace("{mode}", thinContext ? "generic" : "personalized");
+      const selected = await this.gateway.generate({
+        purpose: "phrase",
+        messages: [{ role: "user", content: selectPrompt }],
+        schema: selectedSchema,
+      });
+      await this.telemetry(selected);
 
-    if (options.skipPersist || userId <= 0) {
-      return {
-        id: 0,
-        userId,
-        phraseText: selected.value.phrase,
-        translation: selected.value.translation,
-        examples: selected.value.examples,
-        feedback: null,
-        telegramDelivered: false,
-        localDate,
-        createdAt: new Date(),
-      };
+      const delivery =
+        options.skipPersist || userId <= 0
+          ? {
+              id: 0,
+              userId,
+              phraseText: selected.value.phrase,
+              translation: selected.value.translation,
+              examples: selected.value.examples,
+              feedback: null,
+              telegramDelivered: false,
+              localDate,
+              createdAt: new Date(),
+            }
+          : await this.store.recordLearnerPhrase({
+              userId,
+              phraseText: selected.value.phrase,
+              translation: selected.value.translation,
+              examples: selected.value.examples,
+              localDate,
+            });
+
+      if (track) {
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "daily_phrase_generation",
+          status: "success",
+        });
+      }
+
+      return delivery;
+    } catch (error) {
+      if (track) {
+        await this.store.recordOperationAttempt({
+          userId,
+          operation: "daily_phrase_generation",
+          status: "fail",
+          errorMessage:
+            error instanceof Error ? error.message : "Daily Phrase generation failed",
+        });
+      }
+      throw error;
     }
-
-    return this.store.recordLearnerPhrase({
-      userId,
-      phraseText: selected.value.phrase,
-      translation: selected.value.translation,
-      examples: selected.value.examples,
-      localDate,
-    });
   }
 
   async deliverDailyPhrases(now = new Date(), options: { force?: boolean } = {}) {
