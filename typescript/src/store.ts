@@ -325,7 +325,29 @@ export class Store {
   }
 
   async listHowToSayQueriesForUser(userId: number, limit = 100): Promise<HowToSayQueryDebug[]> {
-    const result = await this.pool.query<{
+    const phrases = await this.db
+      .select({
+        query: learnerDailyPhrases.query,
+        phraseText: learnerDailyPhrases.phraseText,
+        translation: learnerDailyPhrases.translation,
+        createdAt: learnerDailyPhrases.createdAt,
+      })
+      .from(learnerDailyPhrases)
+      .where(
+        and(eq(learnerDailyPhrases.userId, userId), eq(learnerDailyPhrases.source, "how_to_say")),
+      )
+      .orderBy(learnerDailyPhrases.createdAt, learnerDailyPhrases.id)
+      .limit(limit);
+    const fromPhrases: HowToSayQueryDebug[] = phrases
+      .filter((row) => typeof row.query === "string" && row.query.length > 0)
+      .map((row) => ({
+        query: row.query as string,
+        phrase_text: row.phraseText,
+        translation: row.translation ?? "",
+        created_at: row.createdAt.toISOString(),
+      }));
+
+    const failures = await this.pool.query<{
       details: Record<string, unknown> | null;
       created_at: Date;
     }>(
@@ -333,12 +355,13 @@ export class Store {
        FROM operation_attempts
        WHERE user_id = $1
          AND operation = 'how_to_say'
+         AND status = 'fail'
          AND details ? 'query'
        ORDER BY created_at ASC, id ASC
        LIMIT $2`,
       [userId, limit],
     );
-    return result.rows.map((row) => {
+    const fromFailures: HowToSayQueryDebug[] = failures.rows.map((row) => {
       const details = row.details ?? {};
       return {
         query: String(details.query ?? ""),
@@ -347,6 +370,10 @@ export class Store {
         created_at: row.created_at.toISOString(),
       };
     });
+
+    return [...fromPhrases, ...fromFailures]
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+      .slice(0, limit);
   }
 
   async putVoiceTranscription(
@@ -440,6 +467,7 @@ export class Store {
     examples: string[];
     localDate: string;
     source?: "daily" | "how_to_say";
+    query?: string | null;
   }) {
     const source = input.source ?? "daily";
     const rows = await this.db
@@ -453,6 +481,7 @@ export class Store {
         telegramDelivered: false,
         localDate: input.localDate,
         source,
+        query: input.query ?? null,
         createdAt: new Date(),
       })
       .onConflictDoNothing({

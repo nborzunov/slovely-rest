@@ -63,18 +63,6 @@ describe("user chat debug", () => {
     });
     Object.assign(store, {
       query,
-      recordLearnerPhrase: vi.fn().mockImplementation(async (input) => ({
-        id: 1,
-        userId: input.userId,
-        phraseText: input.phraseText,
-        translation: input.translation,
-        examples: input.examples,
-        feedback: null,
-        telegramDelivered: false,
-        localDate: input.localDate,
-        source: input.source ?? "daily",
-        createdAt: new Date(),
-      })),
     });
 
     const fetchMock = vi
@@ -151,7 +139,7 @@ describe("user chat debug", () => {
         translation: string;
         created_at: string;
       }>;
-      history?: unknown;
+      history?: unknown[];
     }>();
 
     expect(body.practice_turns).toHaveLength(1);
@@ -173,7 +161,8 @@ describe("user chat debug", () => {
     });
     expect(body.how_to_say_queries[0]?.created_at).toEqual(expect.any(String));
 
-    expect(body.history).toBeUndefined();
+    expect(Array.isArray(body.history)).toBe(true);
+    expect(body.practice_turns).toBeDefined();
 
     const other = await app.inject({
       method: "GET",

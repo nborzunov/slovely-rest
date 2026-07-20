@@ -205,6 +205,7 @@ export const learnerDailyPhrases = pgTable(
     telegramDelivered: boolean("telegram_delivered").notNull().default(false),
     localDate: text("local_date").notNull(),
     source: text("source").notNull().default("daily"),
+    query: text("query"),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [

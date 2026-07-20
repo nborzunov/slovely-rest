@@ -2371,6 +2371,13 @@ export interface components {
             practice_turns?: components["schemas"]["PracticeTurnDebug"][];
             /** How-to-Say Queries */
             how_to_say_queries?: components["schemas"]["HowToSayQueryDebug"][];
+            /**
+             * History
+             * @description Raw prompt-context rows. Not the default operator debug view.
+             */
+            history?: {
+                [key: string]: unknown;
+            }[];
             /** Is Premium */
             is_premium?: boolean;
             /** Billable Usage */

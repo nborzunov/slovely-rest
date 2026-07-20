@@ -81,6 +81,7 @@ export class HowToSayService {
         examples: generated.value.examples,
         localDate: localDateInLjubljana(now),
         source: "how_to_say",
+        query: cleaned,
       });
 
       const card_html = formatDailyPhraseCard({

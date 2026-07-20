@@ -50,6 +50,17 @@ export type InMemorySubscription = {
   createdAt: Date;
 };
 
+export type InMemoryLearnerPhrase = {
+  userId: number;
+  phraseText: string;
+  translation: string;
+  examples: string[];
+  localDate: string;
+  source: "daily" | "how_to_say";
+  query: string | null;
+  createdAt: Date;
+};
+
 export type InMemoryStoreState = {
   settings: InMemorySettings;
   patterns: Map<string, { occurrenceCount: number; firstExplanation: string | null }>;
@@ -57,6 +68,7 @@ export type InMemoryStoreState = {
   operationAttempts: InMemoryOperationAttempt[];
   chatTurns: InMemoryChatTurn[];
   subscriptions: InMemorySubscription[];
+  learnerPhrases: InMemoryLearnerPhrase[];
 };
 
 export function defaultInMemorySettings(
@@ -98,6 +110,7 @@ export function createInMemoryStore(
     operationAttempts: [],
     chatTurns: [],
     subscriptions: [],
+    learnerPhrases: [],
   };
 
   const implemented: Partial<StorePort> = {
@@ -132,16 +145,29 @@ export function createInMemoryStore(
           voice: turn.inputSource === "voice",
           created_at: turn.createdAt.toISOString(),
         })),
-    listHowToSayQueriesForUser: async (userId, limit = 100) =>
-      state.operationAttempts
+    listHowToSayQueriesForUser: async (userId, limit = 100) => {
+      const fromPhrases = state.learnerPhrases
+        .filter(
+          (phrase) =>
+            phrase.userId === userId &&
+            phrase.source === "how_to_say" &&
+            typeof phrase.query === "string" &&
+            phrase.query.length > 0,
+        )
+        .map((phrase) => ({
+          query: phrase.query as string,
+          phrase_text: phrase.phraseText,
+          translation: phrase.translation,
+          created_at: phrase.createdAt.toISOString(),
+        }));
+      const fromFailures = state.operationAttempts
         .filter(
           (attempt) =>
             attempt.userId === userId &&
             attempt.operation === "how_to_say" &&
+            attempt.status === "fail" &&
             typeof attempt.details?.query === "string",
         )
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-        .slice(0, limit)
         .map((attempt) => ({
           query: String(attempt.details?.query ?? ""),
           phrase_text:
@@ -149,7 +175,37 @@ export function createInMemoryStore(
           translation:
             typeof attempt.details?.translation === "string" ? attempt.details.translation : "",
           created_at: attempt.createdAt.toISOString(),
-        })),
+        }));
+      return [...fromPhrases, ...fromFailures]
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .slice(0, limit);
+    },
+    recordLearnerPhrase: async (input) => {
+      const created: InMemoryLearnerPhrase = {
+        userId: input.userId,
+        phraseText: input.phraseText,
+        translation: input.translation,
+        examples: input.examples,
+        localDate: input.localDate,
+        source: input.source ?? "daily",
+        query: input.query ?? null,
+        createdAt: new Date(),
+      };
+      state.learnerPhrases.push(created);
+      return {
+        id: state.learnerPhrases.length,
+        userId: created.userId,
+        phraseText: created.phraseText,
+        translation: created.translation,
+        examples: created.examples,
+        feedback: null,
+        telegramDelivered: false,
+        localDate: created.localDate,
+        source: created.source,
+        query: created.query,
+        createdAt: created.createdAt,
+      };
+    },
     getOverviewProductPulse: async (days = 7) => {
       const since = Date.now() - days * 86_400_000;
       const turns = state.chatTurns.filter((turn) => turn.createdAt.getTime() >= since);
