@@ -13,7 +13,13 @@ describe("loadConfig", () => {
   it("loads strict defaults and purpose models", () => {
     const config = loadConfig(base);
     expect(config.port).toBe(8080);
-    expect(config.openrouter.models.conversation).toContain("gemini");
+    expect(config.openrouter.defaultModel).toBe("google/gemini-3-flash-preview");
+    expect(config.openrouter.models).toEqual({
+      conversation: "google/gemini-3-flash-preview",
+      correction: "google/gemini-3.1-pro-preview",
+      phrase: "google/gemini-3-flash-preview",
+      evaluation: "google/gemini-3.1-pro-preview",
+    });
     expect(config.serviceTokens.get("rest-token")).toBe("internal");
     expect(config.speech.sttProvider).toBe("chain");
     expect(config.speech.sttModel).toBe("scribe_v2->fallback->gemini-3.1-pro-preview@high");
