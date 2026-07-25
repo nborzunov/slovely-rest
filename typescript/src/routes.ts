@@ -79,6 +79,15 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     },
   );
 
+  app.get(
+    "/v1/users/:user_id/practice-admission",
+    { preHandler: serviceAuth },
+    async (request) => {
+      const { user_id } = idParams.parse(request.params);
+      return { active: await app.practiceAdmission.isActive(user_id) };
+    },
+  );
+
   app.patch("/v1/users/:user_id/settings", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = idParams.parse(request.params);
     const body = settingsPatch.parse(request.body);
@@ -402,26 +411,37 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       })
       .parse(request.body);
     if (!(await allowPracticeOrSendPaywall(app, user_id, reply, request.id))) return;
-    const previous = await app.store.getLatestChatTurn(user_id);
-    const result = await app.messageService.practice(
-      user_id,
-      body.text,
-      body.correction_mode,
-      body.input_source,
-    );
-    await app.services.subscriptions.recordBillableUsage(
-      user_id,
-      body.input_source === "voice" ? "voice_message" : "message",
-    );
-    await recordPracticeFeedbackAnalytics(
-      app,
-      "slovely-rest",
-      user_id,
-      body.text,
-      previous,
-      result.correction,
-    );
-    return result;
+    const lease = await app.practiceAdmission.tryAcquire(user_id);
+    if (!lease) {
+      return reply.status(409).send({
+        detail: "I'm still working on your previous message. I'll be ready in a moment.",
+        request_id: request.id,
+      });
+    }
+    try {
+      const previous = await app.store.getLatestChatTurn(user_id);
+      const result = await app.messageService.practice(
+        user_id,
+        body.text,
+        body.correction_mode,
+        body.input_source,
+      );
+      await app.services.subscriptions.recordBillableUsage(
+        user_id,
+        body.input_source === "voice" ? "voice_message" : "message",
+      );
+      await recordPracticeFeedbackAnalytics(
+        app,
+        "slovely-rest",
+        user_id,
+        body.text,
+        previous,
+        result.correction,
+      );
+      return result;
+    } finally {
+      await lease.release();
+    }
   });
 
   app.post("/v1/how-to-say", { preHandler: serviceAuth }, async (request, reply) => {

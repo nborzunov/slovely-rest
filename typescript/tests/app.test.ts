@@ -396,4 +396,61 @@ describe("REST lifecycle", () => {
     expect(lookup).not.toHaveBeenCalled();
     await app.close();
   });
+
+  it("rejects a second practice message while the first is still processing", async () => {
+    const { store } = createInMemoryStore();
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    let releasePractice!: () => void;
+    const firstPracticeDone = new Promise<void>((resolve) => {
+      releasePractice = resolve;
+    });
+    const practice = vi.fn(async () => {
+      await firstPracticeDone;
+      return {
+        correction: null,
+        correction_display: "none",
+        reply: "Odgovor",
+        tts_failed: false,
+        timings: {},
+        integration_errors: [],
+      };
+    });
+    const app = createApp(config, database, {
+      store,
+      messageService: { practice, opener: vi.fn() },
+      stt: { transcribe: vi.fn() } as never,
+    });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockResolvedValue();
+    const recordBillableUsage = vi
+      .spyOn(app.services.subscriptions, "recordBillableUsage")
+      .mockResolvedValue(1);
+
+    const first = app.inject({
+      method: "POST",
+      url: "/v1/messages?user_id=42",
+      headers: { authorization: "Bearer token" },
+      payload: { text: "Živjo", correction_mode: "comprehensive" },
+    });
+    await vi.waitFor(() => expect(practice).toHaveBeenCalledTimes(1));
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/v1/messages?user_id=42",
+      headers: { authorization: "Bearer token" },
+      payload: { text: "Še eno", correction_mode: "comprehensive" },
+    });
+
+    expect(second.statusCode).toBe(409);
+    expect(second.json()).toMatchObject({
+      detail: "I'm still working on your previous message. I'll be ready in a moment.",
+    });
+    expect(practice).toHaveBeenCalledTimes(1);
+    expect(recordBillableUsage).not.toHaveBeenCalled();
+
+    releasePractice();
+    const firstResponse = await first;
+    expect(firstResponse.statusCode).toBe(200);
+    expect(recordBillableUsage).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
 });

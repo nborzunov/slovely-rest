@@ -12,6 +12,7 @@ import type { HowToSayService } from "./how-to-say-service.js";
 import type { LifecycleService } from "./lifecycle-service.js";
 import type { MessageService } from "./message-service.js";
 import type { PhraseService } from "./phrase-service.js";
+import { PracticeAdmission } from "./practice-admission.js";
 import { createPlatformServices } from "./platform-services.js";
 import { registerCoreRoutes } from "./routes.js";
 import { registerAdminRoutes } from "./admin-routes.js";
@@ -49,6 +50,7 @@ export function createApp(
   void app.register(rateLimit, { max: 300, timeWindow: "1 minute" });
   const store = domain.store ?? new Store(database.db, database.pool);
   app.decorate("store", store);
+  app.decorate("practiceAdmission", new PracticeAdmission(database.pool));
   app.decorate("services", domain.services ?? createPlatformServices(database.pool, config, store));
   if (domain.messageService) app.decorate("messageService", domain.messageService);
   if (domain.phraseService) app.decorate("phraseService", domain.phraseService);
@@ -100,6 +102,7 @@ declare module "fastify" {
   interface FastifyInstance {
     services: ReturnType<typeof createPlatformServices>;
     store: StorePort;
+    practiceAdmission: PracticeAdmission;
     messageService: MessageService | MessageServicePort;
     phraseService: PhraseService;
     howToSayService: HowToSayService | HowToSayServicePort;
