@@ -26,6 +26,8 @@ describe("HowToSayService", () => {
       source: "how_to_say",
       createdAt: new Date("2026-07-19T08:00:00Z"),
     });
+    const recordAssistantTurn = vi.fn();
+    const recordChatTurn = vi.fn();
     const store = {
       getSettings: vi.fn().mockResolvedValue({
         level: "beginner",
@@ -33,8 +35,8 @@ describe("HowToSayService", () => {
       }),
       recordLearnerPhrase,
       recordOperationAttempt: vi.fn().mockResolvedValue(undefined),
-      appendHistory: vi.fn(),
-      recordChatTurn: vi.fn(),
+      recordAssistantTurn,
+      recordChatTurn,
     } as unknown as Store;
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
@@ -85,8 +87,8 @@ describe("HowToSayService", () => {
         source: "how_to_say",
       }),
     );
-    expect(store.appendHistory).not.toHaveBeenCalled();
-    expect(store.recordChatTurn).not.toHaveBeenCalled();
+    expect(recordAssistantTurn).not.toHaveBeenCalled();
+    expect(recordChatTurn).not.toHaveBeenCalled();
   });
 
   it("formats How-to-Say cards with localized labels", () => {

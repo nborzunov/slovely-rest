@@ -125,9 +125,7 @@ export function formatLearnerMemoryForPrompt(
   if (memory.situations.length) lines.push(`- Situations: ${memory.situations.join("; ")}`);
   if (memory.personalFacts.length) lines.push(`- Facts: ${memory.personalFacts.join("; ")}`);
   if (memory.openThreads.length) {
-    lines.push(
-      `- Open threads: ${memory.openThreads.map((thread) => thread.summary).join("; ")}`,
-    );
+    lines.push(`- Open threads: ${memory.openThreads.map((thread) => thread.summary).join("; ")}`);
   }
   if (lines.length === 1) {
     lines.push("- (empty)");
@@ -140,9 +138,7 @@ export function formatLearnerMemoryForPrompt(
       "Explicit callback allowed this turn: you may briefly reference a recent open thread or a detail the learner just brought up again, when it feels natural.",
     );
   } else {
-    lines.push(
-      "Do not explicitly recall, mention, or resurrect old personal details this turn.",
-    );
+    lines.push("Do not explicitly recall, mention, or resurrect old personal details this turn.");
   }
   return lines.join("\n");
 }
@@ -154,10 +150,7 @@ export function allowExplicitMemoryCallback(input: {
   now?: Date;
 }): boolean {
   if (hasRecentOpenThread(input.memory, input.now)) return true;
-  const haystack = [
-    input.userMessage,
-    ...input.recentHistory.map((item) => item.content),
-  ]
+  const haystack = [input.userMessage, ...input.recentHistory.map((item) => item.content)]
     .join("\n")
     .toLowerCase();
   for (const fact of input.memory.personalFacts) {

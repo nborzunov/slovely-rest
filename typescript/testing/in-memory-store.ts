@@ -34,6 +34,7 @@ export type InMemoryOperationAttempt = OperationAttemptInput & {
 export type InMemoryChatTurn = {
   userId: number;
   inputSource: string;
+  sourcePlatform: string;
   userContent: string;
   aiReplyText: string;
   correction: Record<string, unknown> | null;
@@ -117,18 +118,34 @@ export function createInMemoryStore(
     getSettings: async () =>
       ({ ...state.settings }) as Awaited<ReturnType<StorePort["getSettings"]>>,
     getHistory: async () => [...state.history] as Awaited<ReturnType<StorePort["getHistory"]>>,
-    appendHistory: async (_userId, role, content) => {
-      state.history.push({ role, content });
-    },
     recordChatTurn: async (input) => {
       state.chatTurns.push({
         userId: input.userId,
         inputSource: input.inputSource,
+        sourcePlatform: input.sourcePlatform ?? "telegram",
         userContent: input.userContent,
         aiReplyText: input.aiReplyText,
         correction: (input.correction as Record<string, unknown> | null) ?? null,
         hasAudio: input.hasAudio,
         createdAt: input.createdAt ?? new Date(),
+      });
+      if (input.userContent.trim())
+        state.history.push({ role: "user", content: input.userContent });
+      if (input.aiReplyText.trim())
+        state.history.push({ role: "assistant", content: input.aiReplyText });
+      return state.chatTurns.length;
+    },
+    recordAssistantTurn: async (userId, content, sourcePlatform = "telegram") => {
+      state.history.push({ role: "assistant", content });
+      state.chatTurns.push({
+        userId,
+        inputSource: "text",
+        sourcePlatform,
+        userContent: "",
+        aiReplyText: content,
+        correction: null,
+        hasAudio: false,
+        createdAt: new Date(),
       });
       return state.chatTurns.length;
     },

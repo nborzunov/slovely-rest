@@ -8,7 +8,6 @@ import { recordPracticeFeedbackAnalytics } from "./practice-feedback-analytics.j
 
 const practiceBody = z.object({
   text: z.string().min(1).max(4000),
-  correction_mode: z.enum(["comprehensive", "critical"]),
   input_source: z.enum(["text", "voice"]).default("text"),
 });
 
@@ -27,12 +26,7 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     const body = practiceBody.parse(request.body);
     if (!(await allowPracticeOrSendPaywall(app, userId, reply, request.id))) return;
     const previous = await app.store.getLatestChatTurn(userId);
-    const result = await app.messageService.practice(
-      userId,
-      body.text,
-      body.correction_mode,
-      body.input_source,
-    );
+    const result = await app.messageService.practice(userId, body.text, body.input_source, "web");
     await app.services.subscriptions.recordBillableUsage(
       userId,
       body.input_source === "voice" ? "voice_message" : "message",
@@ -61,7 +55,7 @@ export function registerUserRoutes(app: FastifyInstance, config: RestConfig): vo
     const userId = requireUserId(request);
     if (!(await allowPracticeOrSendPaywall(app, userId, reply, request.id))) return;
     const settings = await app.store.getSettings(userId);
-    const result = await app.messageService.opener(userId);
+    const result = await app.messageService.opener(userId, "web");
     await app.services.analytics.record("opener.generated", "slovely-web", userId, {
       topic: settings.sessionTopicText ? "custom" : settings.topic,
       custom: Boolean(settings.sessionTopicText),

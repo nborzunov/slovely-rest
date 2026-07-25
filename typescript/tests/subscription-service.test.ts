@@ -299,10 +299,13 @@ describe("SubscriptionService", () => {
       providerOfferId: "coupon_retention_20",
       status: "exposed",
     });
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("INSERT INTO retention_offers"),
-      [42, "day_7", 20, eligibleUntil, "coupon_retention_20"],
-    );
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO retention_offers"), [
+      42,
+      "day_7",
+      20,
+      eligibleUntil,
+      "coupon_retention_20",
+    ]);
   });
 
   it("attaches Retention Offer card copy and checkout discount for an active offer", async () => {

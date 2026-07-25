@@ -203,8 +203,7 @@ export class PhraseService {
           userId,
           operation: "daily_phrase_generation",
           status: "fail",
-          errorMessage:
-            error instanceof Error ? error.message : "Daily Phrase generation failed",
+          errorMessage: error instanceof Error ? error.message : "Daily Phrase generation failed",
         });
       }
       throw error;
@@ -233,7 +232,7 @@ export class PhraseService {
         includeTip: true,
         uiLang: learner.uiLang,
       });
-      await this.store.appendHistory(learner.userId, "assistant", card);
+      await this.store.recordAssistantTurn(learner.userId, card);
       await this.store.query(
         `INSERT INTO phrase_of_the_day
            (phrase_text, translation, examples, date_sent, useful_count, not_useful_count, telegram_broadcasted)

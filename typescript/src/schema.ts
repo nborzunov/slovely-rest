@@ -32,8 +32,6 @@ export const userSettings = pgTable("user_settings", {
   userId: bigint("user_id", { mode: "number" }).primaryKey(),
   level: text("level").notNull(),
   topic: text("topic").notNull(),
-  corrections: text("corrections"),
-  correctionsExplicit: boolean("corrections_explicit").notNull().default(false),
   replyMode: text("reply_mode").notNull().default("voice"),
   voiceSpeed: text("voice_speed").notNull().default("normal"),
   uiLang: text("ui_lang").notNull(),
@@ -65,18 +63,6 @@ export const learnerPatternOccurrences = pgTable(
     primaryKey({ columns: [table.userId, table.patternKey, table.kind] }),
     index("idx_learner_pattern_user").on(table.userId),
   ],
-);
-
-export const conversationHistory = pgTable(
-  "conversation_history",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    userId: bigint("user_id", { mode: "number" }).notNull(),
-    role: text("role").notNull(),
-    content: text("content").notNull(),
-    createdAt: timestamptz("created_at").notNull(),
-  },
-  (table) => [index("idx_history_user").on(table.userId, table.id)],
 );
 
 export const voiceReplyTranscriptions = pgTable(
@@ -154,10 +140,6 @@ export const analyticsEvents = pgTable("analytics_events", {
   sourceService: text("source_service").notNull(),
   userId: bigint("user_id", { mode: "number" }),
   requestId: text("request_id"),
-  featureKey: text("feature_key"),
-  experimentKey: text("experiment_key"),
-  variantKey: text("variant_key"),
-  assignmentId: bigint("assignment_id", { mode: "number" }),
   integrationErrorId: bigint("integration_error_id", { mode: "number" }),
   practiceTurnId: bigint("practice_turn_id", { mode: "number" }),
   metadata: jsonb("metadata").notNull().default({}),
@@ -173,11 +155,6 @@ export const featureFlags = pgTable("feature_flags", {
   rolloutPercentage: numeric("rollout_percentage", { precision: 5, scale: 2 })
     .notNull()
     .default("0"),
-  targetingRules: jsonb("targeting_rules").notNull().default({}),
-  defaultVariantKey: text("default_variant_key"),
-  owner: text("owner").notNull().default("product"),
-  assignmentSalt: text("assignment_salt").notNull().default("default"),
-  archivedAt: timestamptz("archived_at"),
   createdAt: timestamptz("created_at").notNull(),
   updatedAt: timestamptz("updated_at").notNull(),
 });
@@ -263,6 +240,7 @@ export const chatTurns = pgTable("chat_turns", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   userId: bigint("user_id", { mode: "number" }).notNull(),
   inputSource: text("input_source").notNull(),
+  sourcePlatform: text("source_platform").notNull().default("telegram"),
   userContent: text("user_content").notNull(),
   aiReplyText: text("ai_reply_text").notNull(),
   correction: jsonb("correction"),
@@ -307,184 +285,9 @@ export const operationAttempts = pgTable(
     details: jsonb("details").notNull().default({}),
     createdAt: timestamptz("created_at").notNull(),
   },
-  (table) => [index("idx_operation_attempts_operation_created").on(table.operation, table.createdAt)],
-);
-
-export const practiceReplaySummaries = pgTable("practice_replay_summaries", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  practiceTurnId: bigint("practice_turn_id", { mode: "number" }).notNull().unique(),
-  requestId: text("request_id").notNull(),
-  userId: bigint("user_id", { mode: "number" }).notNull(),
-  status: text("status").notNull(),
-  replyText: text("reply_text"),
-  safeFallbackText: text("safe_fallback_text"),
-  correctionPayload: jsonb("correction_payload").notNull().default({}),
-  ttsDegradationState: text("tts_degradation_state"),
-  audioReference: text("audio_reference"),
-  timings: jsonb("timings").notNull().default({}),
-  metadata: jsonb("metadata").notNull().default({}),
-  retainedUntil: timestamptz("retained_until").notNull(),
-  createdAt: timestamptz("created_at").notNull(),
-  updatedAt: timestamptz("updated_at").notNull(),
-});
-
-export const featureFlagVariants = pgTable(
-  "feature_flag_variants",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    featureKey: text("feature_key").notNull(),
-    variantKey: text("variant_key").notNull(),
-    name: text("name").notNull(),
-    weight: numeric("weight", { precision: 8, scale: 4 }).notNull().default("0"),
-    config: jsonb("config").notNull().default({}),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.featureKey, table.variantKey)],
-);
-
-export const featureFlagOverrides = pgTable(
-  "feature_flag_overrides",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    featureKey: text("feature_key").notNull(),
-    userId: bigint("user_id", { mode: "number" }).notNull(),
-    enabled: boolean("enabled").notNull(),
-    variantKey: text("variant_key"),
-    reason: text("reason").notNull().default(""),
-    createdBy: text("created_by"),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.featureKey, table.userId)],
-);
-
-export const featureAssignments = pgTable(
-  "feature_assignments",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    featureKey: text("feature_key").notNull(),
-    userId: bigint("user_id", { mode: "number" }).notNull(),
-    enabled: boolean("enabled").notNull(),
-    variantKey: text("variant_key"),
-    assignmentReason: text("assignment_reason").notNull(),
-    bucket: integer("bucket"),
-    trackingContext: jsonb("tracking_context").notNull().default({}),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.featureKey, table.userId)],
-);
-
-export const featureExposures = pgTable("feature_exposures", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  featureKey: text("feature_key").notNull(),
-  userId: bigint("user_id", { mode: "number" }).notNull(),
-  assignmentId: bigint("assignment_id", { mode: "number" }),
-  enabled: boolean("enabled").notNull(),
-  experimentKey: text("experiment_key"),
-  variantKey: text("variant_key"),
-  requestId: text("request_id"),
-  metadata: jsonb("metadata").notNull().default({}),
-  exposedAt: timestamptz("exposed_at").notNull(),
-});
-
-export const featureFlagStatusHistory = pgTable("feature_flag_status_history", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  featureKey: text("feature_key").notNull(),
-  action: text("action").notNull(),
-  actor: text("actor"),
-  oldState: jsonb("old_state").notNull().default({}),
-  newState: jsonb("new_state").notNull().default({}),
-  createdAt: timestamptz("created_at").notNull(),
-});
-
-export const experiments = pgTable("experiments", {
-  key: text("key").primaryKey(),
-  featureKey: text("feature_key").notNull(),
-  name: text("name").notNull(),
-  description: text("description").notNull().default(""),
-  status: text("status").notNull().default("draft"),
-  eligibilityRules: jsonb("eligibility_rules").notNull().default({}),
-  primaryMetricKey: text("primary_metric_key").notNull(),
-  primaryEventName: text("primary_event_name"),
-  guardrailMetrics: jsonb("guardrail_metrics").notNull().default([]),
-  owner: text("owner").notNull().default("product"),
-  assignmentSalt: text("assignment_salt").notNull().default("default"),
-  startsAt: timestamptz("starts_at"),
-  endsAt: timestamptz("ends_at"),
-  createdAt: timestamptz("created_at").notNull(),
-  updatedAt: timestamptz("updated_at").notNull(),
-});
-
-export const experimentVariants = pgTable(
-  "experiment_variants",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    experimentKey: text("experiment_key").notNull(),
-    variantKey: text("variant_key").notNull(),
-    name: text("name").notNull(),
-    weight: numeric("weight", { precision: 8, scale: 4 }).notNull(),
-    config: jsonb("config").notNull().default({}),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.experimentKey, table.variantKey)],
-);
-
-export const experimentAssignments = pgTable(
-  "experiment_assignments",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    experimentKey: text("experiment_key").notNull(),
-    userId: bigint("user_id", { mode: "number" }).notNull(),
-    variantKey: text("variant_key").notNull(),
-    assignmentReason: text("assignment_reason").notNull(),
-    bucket: integer("bucket"),
-    featureAssignmentId: bigint("feature_assignment_id", { mode: "number" }),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.experimentKey, table.userId)],
-);
-
-export const experimentExposures = pgTable("experiment_exposures", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  experimentKey: text("experiment_key").notNull(),
-  userId: bigint("user_id", { mode: "number" }).notNull(),
-  variantKey: text("variant_key").notNull(),
-  assignmentId: bigint("assignment_id", { mode: "number" }),
-  featureExposureId: bigint("feature_exposure_id", { mode: "number" }),
-  requestId: text("request_id"),
-  metadata: jsonb("metadata").notNull().default({}),
-  exposedAt: timestamptz("exposed_at").notNull(),
-});
-
-export const experimentStatusHistory = pgTable("experiment_status_history", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  experimentKey: text("experiment_key").notNull(),
-  fromStatus: text("from_status"),
-  toStatus: text("to_status").notNull(),
-  actor: text("actor"),
-  reason: text("reason").notNull().default(""),
-  createdAt: timestamptz("created_at").notNull(),
-});
-
-export const experimentMetrics = pgTable(
-  "experiment_metrics",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    experimentKey: text("experiment_key").notNull(),
-    metricKey: text("metric_key").notNull(),
-    eventName: text("event_name"),
-    metricType: text("metric_type").notNull().default("conversion"),
-    isPrimary: boolean("is_primary").notNull().default(false),
-    direction: text("direction").notNull().default("increase"),
-    config: jsonb("config").notNull().default({}),
-    createdAt: timestamptz("created_at").notNull(),
-    updatedAt: timestamptz("updated_at").notNull(),
-  },
-  (table) => [unique().on(table.experimentKey, table.metricKey)],
+  (table) => [
+    index("idx_operation_attempts_operation_created").on(table.operation, table.createdAt),
+  ],
 );
 
 export const auditLog = pgTable("audit_log", {
@@ -526,18 +329,6 @@ export const retentionPolicies = pgTable("retention_policies", {
   purgeAction: text("purge_action").notNull().default("delete"),
   enabled: boolean("enabled").notNull().default(true),
   updatedAt: timestamptz("updated_at").notNull(),
-});
-
-export const retentionRunHistory = pgTable("retention_run_history", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  jobType: text("job_type").notNull(),
-  category: text("category").notNull(),
-  status: text("status").notNull(),
-  startedAt: timestamptz("started_at").notNull(),
-  completedAt: timestamptz("completed_at"),
-  rowsAffected: bigint("rows_affected", { mode: "number" }).notNull().default(0),
-  errorSummary: text("error_summary"),
-  policySnapshot: jsonb("policy_snapshot").notNull().default({}),
 });
 
 export const analyticsRollups = pgTable(
@@ -601,35 +392,11 @@ export const sttEvalItems = pgTable("stt_eval_items", {
   semanticScore: integer("semantic_score"),
 });
 
-export const llmLogs = pgTable("llm_logs", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  userId: bigint("user_id", { mode: "number" }),
-  passType: text("pass_type"),
-  model: text("model"),
-  latencyMs: integer("latency_ms"),
-  inputPreview: text("input_preview"),
-  outputPreview: text("output_preview"),
-  requestId: text("request_id"),
-  practiceTurnId: bigint("practice_turn_id", { mode: "number" }),
-  createdAt: timestamptz("created_at").notNull(),
-});
-
 export const sttLogs = pgTable("stt_logs", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   userId: bigint("user_id", { mode: "number" }),
   model: text("model"),
   audioSize: integer("audio_size"),
-  latencyMs: integer("latency_ms"),
-  requestId: text("request_id"),
-  practiceTurnId: bigint("practice_turn_id", { mode: "number" }),
-  createdAt: timestamptz("created_at").notNull(),
-});
-
-export const ttsLogs = pgTable("tts_logs", {
-  id: bigserial("id", { mode: "number" }).primaryKey(),
-  userId: bigint("user_id", { mode: "number" }),
-  model: text("model"),
-  textLength: integer("text_length"),
   latencyMs: integer("latency_ms"),
   requestId: text("request_id"),
   practiceTurnId: bigint("practice_turn_id", { mode: "number" }),

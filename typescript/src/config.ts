@@ -16,7 +16,6 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   DATABASE_POOL_MIN_SIZE: z.coerce.number().int().min(0).default(1),
   DATABASE_POOL_MAX_SIZE: z.coerce.number().int().min(1).default(10),
-  REDIS_URL: z.string().default(""),
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
   OPENROUTER_API_KEY: z.string().min(1),
   OPENROUTER_MODEL: z.string().min(1).default("google/gemini-3-flash-preview"),
@@ -27,7 +26,6 @@ const schema = z.object({
   OPENROUTER_ALLOWED_PROVIDERS: z.string().default(""),
   OPENROUTER_ALLOW_FALLBACKS: bool,
   OPENROUTER_REQUIRE_ZDR: bool,
-  OPENROUTER_LOG_CONTENT: bool,
   OPENROUTER_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
   OPENROUTER_MAX_TOKENS: z.coerce.number().int().min(1).max(4096).default(2048),
   LLM_TIMEOUT_SECONDS: z.coerce.number().positive().default(45),
@@ -92,7 +90,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       .map((item) => item.trim())
       .filter(Boolean),
     port: value.PORT,
-    redisUrl: value.REDIS_URL,
     openrouter: {
       baseUrl: value.OPENROUTER_BASE_URL.replace(/\/$/, ""),
       apiKey: value.OPENROUTER_API_KEY,
@@ -108,7 +105,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
         .filter(Boolean),
       allowFallbacks: value.OPENROUTER_ALLOW_FALLBACKS,
       requireZdr: value.OPENROUTER_REQUIRE_ZDR,
-      logContent: value.OPENROUTER_LOG_CONTENT,
       maxRetries: value.OPENROUTER_MAX_RETRIES,
       maxTokens: value.OPENROUTER_MAX_TOKENS,
       timeoutMs: value.LLM_TIMEOUT_SECONDS * 1000,

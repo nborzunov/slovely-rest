@@ -24,9 +24,7 @@ function mockLlm(
     .mockResolvedValueOnce(
       Response.json({
         model: "provider/phrase",
-        choices: [
-          { message: { content: JSON.stringify({ phrases: Array(10).fill("Phrase") }) } },
-        ],
+        choices: [{ message: { content: JSON.stringify({ phrases: Array(10).fill("Phrase") }) } }],
       }),
     )
     .mockResolvedValueOnce(

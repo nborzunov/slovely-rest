@@ -6,7 +6,7 @@ import {
   persistLifecyclePackage,
   type LifecyclePackageContent,
 } from "../src/lifecycle-package.js";
-import type { Store } from "../src/store.js";
+import type { StorePort } from "../src/store.js";
 
 function morningAt(isoDate: string): Date {
   const probe = new Date(`${isoDate}T12:00:00Z`);
@@ -128,23 +128,25 @@ describe("lifecycle packaging", () => {
   });
 
   it("writes the package once to shared history and skips duplicates for the same local date", async () => {
-    const appendHistory = vi.fn();
+    const recordAssistantTurn = vi.fn();
+    const recordLifecyclePackage = vi.fn().mockResolvedValue({
+      id: 9,
+      userId: 11,
+      localDate: "2026-03-15",
+      promptType: "day1",
+      packageType: "paired",
+      bubbles: [],
+      telegramDelivered: false,
+    });
+    const markLifecyclePromptSent = vi.fn();
     const store = {
       getLifecyclePackageForLocalDate: vi
         .fn()
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce({ id: 9 }),
-      recordLifecyclePackage: vi.fn().mockResolvedValue({
-        id: 9,
-        userId: 11,
-        localDate: "2026-03-15",
-        promptType: "day1",
-        packageType: "paired",
-        bubbles: [],
-        telegramDelivered: false,
-      }),
-      appendHistory,
-      markLifecyclePromptSent: vi.fn(),
+      recordLifecyclePackage,
+      recordAssistantTurn,
+      markLifecyclePromptSent,
     } as unknown as StorePort;
 
     const decision = decideLifecycleOutreach({
@@ -180,10 +182,10 @@ describe("lifecycle packaging", () => {
 
     expect(first).toEqual({ id: 9, created: true });
     expect(second).toEqual({ id: 9, created: false });
-    expect(store.recordLifecyclePackage).toHaveBeenCalledTimes(1);
-    expect(appendHistory).toHaveBeenCalledTimes(2);
-    expect(appendHistory).toHaveBeenNthCalledWith(1, 11, "assistant", pkg.bubbles[0]?.text);
-    expect(appendHistory).toHaveBeenNthCalledWith(2, 11, "assistant", pkg.bubbles[1]?.text);
-    expect(store.markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
+    expect(recordLifecyclePackage).toHaveBeenCalledTimes(1);
+    expect(recordAssistantTurn).toHaveBeenCalledTimes(2);
+    expect(recordAssistantTurn).toHaveBeenNthCalledWith(1, 11, pkg.bubbles[0]?.text);
+    expect(recordAssistantTurn).toHaveBeenNthCalledWith(2, 11, pkg.bubbles[1]?.text);
+    expect(markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
   });
 });

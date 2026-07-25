@@ -14,7 +14,4 @@ Current Learner Memory JSON:
 Recent conversation:
 {history}
 
-Learner just wrote:
-{user_message}
-
 Return JSON only.

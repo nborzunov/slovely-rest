@@ -27,13 +27,14 @@ describe("Daily Phrase delivery", () => {
 
   it("delivers phrase-only cards to Recently Active Learners and writes shared history", async () => {
     const morning = new Date("2026-07-19T08:10:00Z");
-    const appendHistory = vi.fn();
+    const listRecentlyActiveLearners = vi.fn().mockResolvedValue([
+      { userId: 11, telegramId: 99, uiLang: "en" },
+      { userId: 12, telegramId: 100, uiLang: "ru" },
+    ]);
+    const recordAssistantTurn = vi.fn();
     const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
     const store = {
-      listRecentlyActiveLearners: vi.fn().mockResolvedValue([
-        { userId: 11, telegramId: 99, uiLang: "en" },
-        { userId: 12, telegramId: 100, uiLang: "ru" },
-      ]),
+      listRecentlyActiveLearners,
       getLearnerPhraseForLocalDate: vi
         .fn()
         .mockResolvedValueOnce(null)
@@ -57,7 +58,7 @@ describe("Daily Phrase delivery", () => {
         createdAt: morning,
       }),
       recordOperationAttempt: vi.fn().mockResolvedValue(undefined),
-      appendHistory,
+      recordAssistantTurn,
       query,
     } as unknown as Store;
     const fetchMock = vi
@@ -98,20 +99,15 @@ describe("Daily Phrase delivery", () => {
       delivered: 1,
       localDate: "2026-07-19",
     });
-    expect(appendHistory).toHaveBeenCalledWith(
-      11,
-      "assistant",
-      expect.stringContaining("Daily Phrase"),
-    );
-    expect(appendHistory.mock.calls[0]?.[2]).toContain("Tip:");
-    expect(appendHistory.mock.calls[0]?.[2]).toContain("<b>Example:</b>");
-    expect(store.listRecentlyActiveLearners).toHaveBeenCalledWith(morning);
+    expect(recordAssistantTurn).toHaveBeenCalledWith(11, expect.stringContaining("Daily Phrase"));
+    expect(recordAssistantTurn.mock.calls[0]?.[1]).toContain("Tip:");
+    expect(recordAssistantTurn.mock.calls[0]?.[1]).toContain("<b>Example:</b>");
+    expect(listRecentlyActiveLearners).toHaveBeenCalledWith(morning);
   });
 
   it("skips delivery outside the 10:00 Europe/Ljubljana window", async () => {
-    const store = {
-      listRecentlyActiveLearners: vi.fn(),
-    } as unknown as Store;
+    const listRecentlyActiveLearners = vi.fn();
+    const store = { listRecentlyActiveLearners } as unknown as Store;
     const service = await PhraseService.create(
       config,
       store,
@@ -123,7 +119,7 @@ describe("Daily Phrase delivery", () => {
       delivered: 0,
       localDate: "2026-07-19",
     });
-    expect(store.listRecentlyActiveLearners).not.toHaveBeenCalled();
+    expect(listRecentlyActiveLearners).not.toHaveBeenCalled();
   });
 
   it("formats the locked compact Daily Phrase card with one example and tip", () => {
@@ -131,10 +127,7 @@ describe("Daily Phrase delivery", () => {
       formatDailyPhraseCard({
         phraseText: "Kako si?",
         translation: "How are you?",
-        examples: [
-          "Kako si danes? (How are you today?)",
-          "Kako ste? (How are you — formal?)",
-        ],
+        examples: ["Kako si danes? (How are you today?)", "Kako ste? (How are you — formal?)"],
         includeTip: true,
         uiLang: "en",
       }),

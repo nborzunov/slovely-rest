@@ -10,7 +10,8 @@ import type { SubscriptionService } from "../src/subscription-service.js";
 describe("LifecycleService", () => {
   it("persists a paired package once for treatment learners and records retention-friendly state", async () => {
     const morning = new Date("2026-03-15T09:00:00Z"); // 10:00 CET
-    const appendHistory = vi.fn();
+    const recordAssistantTurn = vi.fn();
+    const markLifecyclePromptSent = vi.fn();
     const store = {
       listLearnersForLifecycleEvaluation: vi
         .fn()
@@ -41,8 +42,8 @@ describe("LifecycleService", () => {
         bubbles: [],
         telegramDelivered: false,
       }),
-      appendHistory,
-      markLifecyclePromptSent: vi.fn(),
+      recordAssistantTurn,
+      markLifecyclePromptSent,
       thirtyDayPracticeRetention: vi.fn().mockResolvedValue({
         eligible: 10,
         retained: 4,
@@ -57,9 +58,8 @@ describe("LifecycleService", () => {
         examples: ["Se mi zdi, da bo deževalo. (It seems it will rain.)"],
       }),
     } as unknown as PhraseService;
-    const rollouts = {
-      evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }),
-    } as unknown as FeatureRolloutService;
+    const evaluate = vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 });
+    const rollouts = { evaluate } as unknown as FeatureRolloutService;
     const subscriptions = {
       assertCanPractice: vi.fn().mockResolvedValue(undefined),
       premiumCard: vi.fn().mockResolvedValue({ message: "Premium", checkoutUrl: null }),
@@ -78,9 +78,9 @@ describe("LifecycleService", () => {
         packageType: "paired",
       }),
     );
-    expect(appendHistory).toHaveBeenCalled();
-    expect(store.markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
-    expect(rollouts.evaluate).toHaveBeenCalledWith(11, "lifecycle_messaging");
+    expect(recordAssistantTurn).toHaveBeenCalled();
+    expect(markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
+    expect(evaluate).toHaveBeenCalledWith(11, "lifecycle_messaging");
   });
 
   it("keeps holdout learners on phrase-only packages", async () => {
@@ -112,7 +112,7 @@ describe("LifecycleService", () => {
         bubbles: [],
         telegramDelivered: false,
       }),
-      appendHistory: vi.fn(),
+      recordAssistantTurn: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
     } as unknown as StorePort;
     const phrases = {
@@ -169,7 +169,7 @@ describe("LifecycleService", () => {
         bubbles: [],
         telegramDelivered: false,
       }),
-      appendHistory: vi.fn(),
+      recordAssistantTurn: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
     } as unknown as StorePort;
     const premiumCard = vi.fn().mockResolvedValue({
@@ -238,7 +238,7 @@ describe("LifecycleService", () => {
         bubbles: [],
         telegramDelivered: false,
       }),
-      appendHistory: vi.fn(),
+      recordAssistantTurn: vi.fn(),
       markLifecyclePromptSent: vi.fn(),
     } as unknown as StorePort;
     const premiumCard = vi.fn().mockResolvedValue({

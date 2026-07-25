@@ -4,8 +4,8 @@ export async function runMaintenance(store: StorePort): Promise<void> {
   await store.query("DELETE FROM voice_reply_transcriptions WHERE expires_at < NOW()");
   await store.query("DELETE FROM integration_errors WHERE created_at < NOW() - INTERVAL '7 days'");
   await store.query(
-    `DELETE FROM conversation_history WHERE created_at < NOW() -
-     (SELECT (retention_days || ' days')::interval FROM retention_policies WHERE category='conversation_history' AND enabled LIMIT 1)`,
+    `DELETE FROM chat_turns WHERE created_at < NOW() -
+     (SELECT (retention_days || ' days')::interval FROM retention_policies WHERE category='chat_turns' AND enabled LIMIT 1)`,
   );
 }
 

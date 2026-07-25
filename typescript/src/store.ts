@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
@@ -17,7 +17,6 @@ import {
 import type { LifecycleBubble } from "./lifecycle-package.js";
 import {
   chatTurns,
-  conversationHistory,
   learnerDailyPhrases,
   learnerLifecycleState,
   learnerPatternOccurrences,
@@ -167,7 +166,7 @@ export class Store {
 
   async resetConversation(userId: number) {
     return this.db.transaction(async (tx) => {
-      await tx.delete(conversationHistory).where(eq(conversationHistory.userId, userId));
+      await tx.delete(chatTurns).where(eq(chatTurns.userId, userId));
       const current = await tx
         .select({ learnerMemory: userSettings.learnerMemory })
         .from(userSettings)
@@ -266,36 +265,50 @@ export class Store {
     return rows[0];
   }
 
-  async appendHistory(userId: number, role: "user" | "assistant", content: string): Promise<void> {
-    await this.db
-      .insert(conversationHistory)
-      .values({ userId, role, content, createdAt: new Date() });
-    const keep = await this.db
-      .select({ id: conversationHistory.id })
-      .from(conversationHistory)
-      .where(eq(conversationHistory.userId, userId))
-      .orderBy(desc(conversationHistory.id))
+  async getHistory(
+    userId: number,
+  ): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
+    const recentTurns = await this.db
+      .select({
+        id: chatTurns.id,
+        userContent: chatTurns.userContent,
+        aiReplyText: chatTurns.aiReplyText,
+      })
+      .from(chatTurns)
+      .where(eq(chatTurns.userId, userId))
+      .orderBy(desc(chatTurns.id))
       .limit(this.historyLimit);
-    const boundary = keep.at(-1)?.id;
-    if (boundary !== undefined) {
-      await this.db
-        .delete(conversationHistory)
-        .where(and(eq(conversationHistory.userId, userId), lt(conversationHistory.id, boundary)));
-    }
-  }
-
-  getHistory(userId: number) {
-    return this.db
-      .select()
-      .from(conversationHistory)
-      .where(eq(conversationHistory.userId, userId))
-      .orderBy(conversationHistory.id);
+    return recentTurns
+      .reverse()
+      .flatMap((turn) => [
+        ...(turn.userContent.trim() ? [{ role: "user" as const, content: turn.userContent }] : []),
+        ...(turn.aiReplyText.trim()
+          ? [{ role: "assistant" as const, content: turn.aiReplyText }]
+          : []),
+      ]);
   }
 
   async recordChatTurn(input: typeof chatTurns.$inferInsert): Promise<number> {
     const rows = await this.db.insert(chatTurns).values(input).returning({ id: chatTurns.id });
     if (!rows[0]) throw new Error("Failed to record chat turn");
     return rows[0].id;
+  }
+
+  async recordAssistantTurn(
+    userId: number,
+    content: string,
+    sourcePlatform: "telegram" | "web" = "telegram",
+  ): Promise<number> {
+    return this.recordChatTurn({
+      userId,
+      inputSource: "text",
+      userContent: "",
+      aiReplyText: content,
+      correction: null,
+      hasAudio: false,
+      sourcePlatform,
+      createdAt: new Date(),
+    });
   }
 
   async getLatestChatTurn(userId: number) {
@@ -313,7 +326,7 @@ export class Store {
       .select()
       .from(chatTurns)
       .where(eq(chatTurns.userId, userId))
-      .orderBy(chatTurns.createdAt, chatTurns.id)
+      .orderBy(asc(chatTurns.createdAt), asc(chatTurns.id))
       .limit(limit);
     return rows.map((row) => ({
       learner_input: row.userContent,
@@ -363,8 +376,9 @@ export class Store {
     );
     const fromFailures: HowToSayQueryDebug[] = failures.rows.map((row) => {
       const details = row.details ?? {};
+      const query = typeof details.query === "string" ? details.query : "";
       return {
-        query: String(details.query ?? ""),
+        query,
         phrase_text: typeof details.phrase_text === "string" ? details.phrase_text : "",
         translation: typeof details.translation === "string" ? details.translation : "",
         created_at: row.created_at.toISOString(),

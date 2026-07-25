@@ -39,7 +39,4 @@ Topic: {topic}
 Recent conversation:
 {history}
 
-Learner just wrote:
-{user_message}
-
 Reply in Slovenian:

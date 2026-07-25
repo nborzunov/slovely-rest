@@ -24,7 +24,11 @@ describe("Lifecycle Day 7/30 outreach with Learner Memory", () => {
     expect(outreachUsesHistoryTopics(7)).toBe(false);
     expect(outreachUsesHistoryTopics(30)).toBe(false);
     const day7 = formatLifecycleOutreachContext({ day: 7, memory, recentHistoryTopics: ["visa"] });
-    const day30 = formatLifecycleOutreachContext({ day: 30, memory, recentHistoryTopics: ["visa"] });
+    const day30 = formatLifecycleOutreachContext({
+      day: 30,
+      memory,
+      recentHistoryTopics: ["visa"],
+    });
     expect(day7).not.toContain("hiking");
     expect(day7).not.toContain("bakery");
     expect(day7).not.toContain("interview");

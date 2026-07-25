@@ -71,5 +71,3 @@ Or, when a useful fluency tip exists:
   }}
 }}
 
-Learner message:
-{user_message}

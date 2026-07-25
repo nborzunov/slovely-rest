@@ -9,6 +9,7 @@ import { ZodError } from "zod";
 import type { RestConfig } from "./config.js";
 import type { Database } from "./database.js";
 import type { HowToSayService } from "./how-to-say-service.js";
+import { clientFacingDetail } from "./http-errors.js";
 import type { LifecycleService } from "./lifecycle-service.js";
 import type { MessageService } from "./message-service.js";
 import type { PhraseService } from "./phrase-service.js";
@@ -79,9 +80,8 @@ export function createApp(
         ? error.statusCode
         : undefined;
     const status = typeof candidate === "number" && candidate >= 400 ? candidate : 500;
-    const message = error instanceof Error ? error.message : "Request failed";
     return reply.status(status).send({
-      detail: status === 500 ? "Internal server error" : message,
+      detail: clientFacingDetail(error, status),
       request_id: request.id,
     });
   });

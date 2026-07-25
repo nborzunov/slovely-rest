@@ -41,8 +41,6 @@ describe("REST lifecycle", () => {
       userId: 42,
       level: "intermediate",
       topic: "everyday",
-      corrections: null,
-      correctionsExplicit: false,
       replyMode: "voice",
       voiceSpeed: "normal",
       uiLang: "en",
@@ -74,8 +72,6 @@ describe("REST lifecycle", () => {
       userId: 42,
       level: "intermediate",
       topic: "everyday",
-      corrections: null,
-      correctionsExplicit: false,
       replyMode: "voice",
       voiceSpeed: "normal",
       uiLang: "en",
@@ -397,6 +393,36 @@ describe("REST lifecycle", () => {
     await app.close();
   });
 
+  it("returns a stable learner-facing detail for LLM provider failures", async () => {
+    const { LlmGatewayError } = await import("../src/openrouter.js");
+    const { store } = createInMemoryStore();
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const practice = vi
+      .fn()
+      .mockRejectedValue(new LlmGatewayError("OpenRouter returned 402", "provider", false));
+    const app = createApp(config, database, {
+      store,
+      messageService: { practice, opener: vi.fn() },
+      stt: { transcribe: vi.fn() } as never,
+    });
+    vi.spyOn(app.services.subscriptions, "assertCanPractice").mockResolvedValue();
+    vi.spyOn(app.services.subscriptions, "recordBillableUsage").mockResolvedValue();
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/messages?user_id=42",
+      headers: { authorization: "Bearer token" },
+      payload: { text: "Živjo" },
+    });
+
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toMatchObject({
+      detail: "Practice is temporarily unavailable. Please try again.",
+    });
+    expect(JSON.stringify(response.json())).not.toContain("OpenRouter");
+    await app.close();
+  });
+
   it("rejects a second practice message while the first is still processing", async () => {
     const { store } = createInMemoryStore();
     const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
@@ -429,7 +455,7 @@ describe("REST lifecycle", () => {
       method: "POST",
       url: "/v1/messages?user_id=42",
       headers: { authorization: "Bearer token" },
-      payload: { text: "Živjo", correction_mode: "comprehensive" },
+      payload: { text: "Živjo" },
     });
     await vi.waitFor(() => expect(practice).toHaveBeenCalledTimes(1));
 
@@ -437,7 +463,7 @@ describe("REST lifecycle", () => {
       method: "POST",
       url: "/v1/messages?user_id=42",
       headers: { authorization: "Bearer token" },
-      payload: { text: "Še eno", correction_mode: "comprehensive" },
+      payload: { text: "Še eno" },
     });
 
     expect(second.statusCode).toBe(409);
@@ -451,6 +477,37 @@ describe("REST lifecycle", () => {
     const firstResponse = await first;
     expect(firstResponse.statusCode).toBe(200);
     expect(recordBillableUsage).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it("returns a stable learner-facing detail for speech provider failures", async () => {
+    const { SpeechProviderError } = await import("../src/speech.js");
+    const { store } = createInMemoryStore();
+    const database = { pool: { query: vi.fn() }, db: {} } as unknown as Database;
+    const app = createApp(config, database, {
+      store,
+      messageService: { practice: vi.fn(), opener: vi.fn() },
+      stt: {
+        transcribe: vi
+          .fn()
+          .mockRejectedValue(new SpeechProviderError("Deepgram returned 503", "deepgram")),
+      } as never,
+    });
+
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array([1, 2, 3])], { type: "audio/ogg" }), "voice.ogg");
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/voice/transcribe?user_id=42",
+      headers: { authorization: "Bearer token" },
+      payload: form,
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toMatchObject({
+      detail: "Voice processing is temporarily unavailable. Please try again.",
+    });
+    expect(JSON.stringify(response.json())).not.toContain("Deepgram");
     await app.close();
   });
 });

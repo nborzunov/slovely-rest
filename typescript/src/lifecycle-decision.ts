@@ -7,10 +7,7 @@ export const LIFECYCLE_FEATURE_KEY = "lifecycle_messaging";
 export type LifecyclePromptType = "day1" | "day2" | "day3" | "day7" | "day30";
 
 /** Domain outreach kind — Day 1 is Daily Continuation, not re-engagement. */
-export type LifecycleOutreachKind =
-  | "daily_continuation"
-  | "daily_phrase"
-  | "reengagement";
+export type LifecycleOutreachKind = "daily_continuation" | "daily_phrase" | "reengagement";
 
 export type LifecyclePromptsSent = Record<LifecyclePromptType, boolean>;
 
@@ -184,10 +181,7 @@ export function emptyPromptsSent(): LifecyclePromptsSent {
   return { day1: false, day2: false, day3: false, day7: false, day30: false };
 }
 
-export function cooldownUntilAfterReturn(
-  promptType: "day3" | "day7",
-  returnedAt: Date,
-): Date {
+export function cooldownUntilAfterReturn(promptType: "day3" | "day7", returnedAt: Date): Date {
   const days = promptType === "day3" ? DAY3_COOLDOWN_DAYS : DAY7_COOLDOWN_DAYS;
   return new Date(returnedAt.getTime() + days * 86_400_000);
 }

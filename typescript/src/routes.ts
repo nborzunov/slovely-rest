@@ -17,8 +17,6 @@ const telegramIdentity = z.object({
 const settingsPatch = z.object({
   level: z.enum(["beginner", "intermediate", "advanced", "native"]).optional(),
   topic: z.enum(PRACTICE_TOPICS).optional(),
-  corrections: z.enum(["comprehensive", "critical"]).nullable().optional(),
-  corrections_explicit: z.boolean().optional(),
   reply_mode: z.enum(["voice", "text"]).optional(),
   voice_speed: z.enum(["slow", "normal", "fast"]).optional(),
   ui_lang: z.string().min(2).max(10).optional(),
@@ -38,8 +36,6 @@ function externalSettings(value: Awaited<ReturnType<FastifyInstance["store"]["ge
     user_id: value.userId,
     level: value.level,
     topic: value.topic,
-    corrections: value.corrections,
-    corrections_explicit: value.correctionsExplicit,
     reply_mode: value.replyMode,
     voice_speed: value.voiceSpeed,
     ui_lang: value.uiLang,
@@ -79,14 +75,10 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     },
   );
 
-  app.get(
-    "/v1/users/:user_id/practice-admission",
-    { preHandler: serviceAuth },
-    async (request) => {
-      const { user_id } = idParams.parse(request.params);
-      return { active: await app.practiceAdmission.isActive(user_id) };
-    },
-  );
+  app.get("/v1/users/:user_id/practice-admission", { preHandler: serviceAuth }, async (request) => {
+    const { user_id } = idParams.parse(request.params);
+    return { active: await app.practiceAdmission.isActive(user_id) };
+  });
 
   app.patch("/v1/users/:user_id/settings", { preHandler: serviceAuth }, async (request, reply) => {
     const { user_id } = idParams.parse(request.params);
@@ -150,10 +142,6 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
         ...(body.topic === undefined
           ? {}
           : { topic: body.topic, sessionTopicText: null, pendingAction: null }),
-        ...(body.corrections === undefined ? {} : { corrections: body.corrections }),
-        ...(body.corrections_explicit === undefined
-          ? {}
-          : { correctionsExplicit: body.corrections_explicit }),
         ...(body.reply_mode === undefined ? {} : { replyMode: body.reply_mode }),
         ...(body.voice_speed === undefined ? {} : { voiceSpeed: body.voice_speed }),
         ...(body.ui_lang === undefined ? {} : { uiLang: body.ui_lang }),
@@ -223,28 +211,6 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     const { feature_key } = z.object({ feature_key: z.string() }).parse(request.params);
     const { user_id } = z.object({ user_id: z.coerce.number().int() }).parse(request.query);
     return { feature_key, ...(await app.services.rollouts.evaluate(user_id, feature_key)) };
-  });
-
-  app.post("/v1/features/:feature_key/exposures", { preHandler: serviceAuth }, async (request) => {
-    const { feature_key } = z.object({ feature_key: z.string() }).parse(request.params);
-    const body = z
-      .object({
-        user_id: z.number().int(),
-        surface: z.string().default("bot"),
-        metadata: z.record(z.string(), z.unknown()).default({}),
-      })
-      .parse(request.body);
-    const decision = await app.services.rollouts.evaluate(body.user_id, feature_key);
-    await app.store.query(
-      "INSERT INTO feature_exposures (feature_key,user_id,enabled,metadata,exposed_at) VALUES ($1,$2,$3,$4::jsonb,NOW())",
-      [
-        feature_key,
-        body.user_id,
-        decision.enabled,
-        JSON.stringify({ ...body.metadata, surface: body.surface }),
-      ],
-    );
-    return { decision: { feature_key, ...decision } };
   });
 
   app.post("/v1/analytics/events", { preHandler: serviceAuth }, async (request) => {
@@ -406,7 +372,6 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     const body = z
       .object({
         text: z.string().min(1).max(4000),
-        correction_mode: z.enum(["comprehensive", "critical"]),
         input_source: z.enum(["text", "voice"]).default("text"),
       })
       .parse(request.body);
@@ -420,12 +385,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
     }
     try {
       const previous = await app.store.getLatestChatTurn(user_id);
-      const result = await app.messageService.practice(
-        user_id,
-        body.text,
-        body.correction_mode,
-        body.input_source,
-      );
+      const result = await app.messageService.practice(user_id, body.text, body.input_source);
       await app.services.subscriptions.recordBillableUsage(
         user_id,
         body.input_source === "voice" ? "voice_message" : "message",
@@ -542,9 +502,7 @@ export function registerCoreRoutes(app: FastifyInstance, config: RestConfig): vo
       userId: user_id,
       operation: "stt",
       status: usableText ? "success" : "fail",
-      ...(usableText
-        ? {}
-        : { errorMessage: "STT produced no usable text" }),
+      ...(usableText ? {} : { errorMessage: "STT produced no usable text" }),
       details: {
         provider: result.provider,
         model: result.model,

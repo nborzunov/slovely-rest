@@ -57,7 +57,6 @@ describe("user routes", () => {
       headers: { authorization: `Bearer ${await userToken()}` },
       payload: {
         text: "Pozdravljeni",
-        correction_mode: "comprehensive",
         input_source: "text",
       },
     });

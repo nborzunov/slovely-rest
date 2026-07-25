@@ -78,7 +78,7 @@ export async function persistLifecyclePackage(
     Store,
     | "getLifecyclePackageForLocalDate"
     | "recordLifecyclePackage"
-    | "appendHistory"
+    | "recordAssistantTurn"
     | "markLifecyclePromptSent"
   >,
   input: {
@@ -101,7 +101,7 @@ export async function persistLifecyclePackage(
   });
 
   for (const bubble of input.pkg.bubbles) {
-    await store.appendHistory(input.userId, "assistant", bubble.text);
+    await store.recordAssistantTurn(input.userId, bubble.text);
   }
   await store.markLifecyclePromptSent(input.userId, input.decision.promptType);
   return { id: recorded.id, created: true };

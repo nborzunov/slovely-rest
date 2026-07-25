@@ -99,7 +99,6 @@ function correctionPrompt(
   template: string,
   input: {
     text: string;
-    correctionMode: string;
     inputSource: "text" | "voice";
     settings: Awaited<ReturnType<StorePort["getSettings"]>>;
     history: Array<{ role: string; content: string }>;
@@ -125,9 +124,8 @@ function correctionPrompt(
     ? input.settings.explanationLang
     : "sl";
   return template
-    .replaceAll("{user_message}", input.text)
     .replaceAll("{level}", input.settings.level)
-    .replaceAll("{corrections_mode}", input.correctionMode)
+    .replaceAll("{corrections_mode}", "comprehensive")
     .replaceAll("{explanation_lang}", explanationLanguage)
     .replaceAll("{punctuation_rules}", punctuationRules)
     .replaceAll("{stt_guard_rules}", sttRules)
@@ -187,7 +185,6 @@ function conversationPrompt(
     )
     .replaceAll("{pronouns_instruction}", pronounsInstruction(input.settings.pronouns))
     .replaceAll("{history}", history)
-    .replaceAll("{user_message}", input.userMessage)
     .replaceAll("{encouragement_policy}", encouragementPolicy)
     .replaceAll("{milestone_policy}", milestonePolicy)
     .replaceAll(
@@ -213,8 +210,7 @@ function memoryExtractPrompt(
     : "(no previous conversation)";
   return template
     .replaceAll("{current_memory}", JSON.stringify(input.memory))
-    .replaceAll("{history}", history)
-    .replaceAll("{user_message}", input.userMessage);
+    .replaceAll("{history}", history);
 }
 
 function openerPrompt(
@@ -386,8 +382,8 @@ export class MessageService {
   async practice(
     userId: number,
     text: string,
-    correctionMode: string,
     inputSource: "text" | "voice" = "text",
+    sourcePlatform: "telegram" | "web" = "telegram",
   ): Promise<PracticeResponse> {
     const started = performance.now();
     let settings = await this.store.getSettings(userId);
@@ -414,7 +410,6 @@ export class MessageService {
     });
     const prompt = correctionPrompt(this.prompts.correction, {
       text,
-      correctionMode,
       inputSource,
       settings,
       history,
@@ -452,7 +447,7 @@ export class MessageService {
               content: conversationSystem,
             },
             ...history.map((item) => ({
-              role: item.role as "user" | "assistant",
+              role: item.role,
               content: item.content,
             })),
             { role: "user", content: text },
@@ -476,10 +471,9 @@ export class MessageService {
         : {}),
     });
     if (correctionResult.error) {
-      console.error("Correction check failed", {
-        userId,
-        error: errorMessage(correctionResult.error),
-      });
+      console.error(
+        `Correction check failed for user ${userId}: ${errorMessage(correctionResult.error)}`,
+      );
     }
     if (conversationResult.error || !conversationResult.value) {
       await this.store.recordOperationAttempt({
@@ -535,8 +529,6 @@ export class MessageService {
 
     await this.store.patchSettings(userId, settingsPatch);
     await this.store.onPracticeTurnCompleted(userId);
-    await this.store.appendHistory(userId, "user", text);
-    await this.store.appendHistory(userId, "assistant", conversation.value);
     let audio: Uint8Array | undefined;
     let ttsFailed = false;
     const ttsStarted = performance.now();
@@ -569,6 +561,7 @@ export class MessageService {
       aiReplyText: conversation.value,
       correction: presented,
       hasAudio: audio !== undefined,
+      sourcePlatform,
       createdAt: new Date(),
     });
     return {
@@ -593,7 +586,10 @@ export class MessageService {
     };
   }
 
-  async opener(userId: number): Promise<PracticeResponse> {
+  async opener(
+    userId: number,
+    sourcePlatform: "telegram" | "web" = "telegram",
+  ): Promise<PracticeResponse> {
     const settings = await this.store.getSettings(userId);
     if (settings.awaitingTopicChangeOpener) {
       await this.store.patchSettings(userId, { awaitingTopicChangeOpener: false });
@@ -634,7 +630,7 @@ export class MessageService {
       status: "success",
     });
     await this.telemetry("conversation", result);
-    await this.store.appendHistory(userId, "assistant", result.value);
+    await this.store.recordAssistantTurn(userId, result.value, sourcePlatform);
 
     let audio: Uint8Array | undefined;
     let ttsFailed = false;

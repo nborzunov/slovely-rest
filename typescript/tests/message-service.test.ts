@@ -70,7 +70,6 @@ function createStore(initial = baseSettings()) {
   const { store, state } = createInMemoryStore(initial);
   store.getSettings = vi.fn(store.getSettings);
   store.getHistory = vi.fn(store.getHistory);
-  store.appendHistory = vi.fn(store.appendHistory);
   store.recordChatTurn = vi.fn(store.recordChatTurn);
   store.patchSettings = vi.fn(store.patchSettings);
   store.resetCorrectionGuidance = vi.fn(store.resetCorrectionGuidance);
@@ -92,7 +91,7 @@ describe("MessageService", () => {
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const response = await service.practice(99, "Danes je lepo.", "comprehensive");
+    const response = await service.practice(99, "Danes je lepo.");
 
     expect(response.reply).toBe("Danes je res lepo. Kako pa si ti?");
     expect(response.correction).toBeNull();
@@ -137,14 +136,14 @@ describe("MessageService", () => {
     const { store, state } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const first = await service.practice(7, "Danes je lepo.", "comprehensive");
+    const first = await service.practice(7, "Danes je lepo.");
     expect(first.correction_display).toBe("card");
     expect(first.correction).toEqual(
       expect.objectContaining({ mistakes: [], fluency_tip: null, show_repeat_tip: false }),
     );
     expect(state.settings.correctGuidanceShown).toBe(true);
 
-    const second = await service.practice(7, "Danes je lepo.", "comprehensive");
+    const second = await service.practice(7, "Danes je lepo.");
     expect(second.correction_display).toBe("none");
     expect(second.correction).toBeNull();
   });
@@ -164,7 +163,7 @@ describe("MessageService", () => {
     const { store } = createStore(baseSettings({ correctGuidanceShown: true }));
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const response = await service.practice(7, "Danes je lepo.", "comprehensive", "voice");
+    const response = await service.practice(7, "Danes je lepo.", "voice");
 
     expect(response.correction_display).toBe("transcription");
     expect(response.correction).toBeNull();
@@ -195,17 +194,17 @@ describe("MessageService", () => {
     const { store, state } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const first = await service.practice(7, "Grem v trgovina.", "comprehensive");
+    const first = await service.practice(7, "Grem v trgovina.");
     expect(first.correction?.mistakes[0]?.explanation).toContain("After v expressing location");
     expect(first.correction?.show_repeat_tip).toBe(true);
     expect(state.settings.repeatTipGuidanceShown).toBe(true);
 
-    const second = await service.practice(7, "Grem v trgovina.", "comprehensive");
+    const second = await service.practice(7, "Grem v trgovina.");
     expect(second.correction?.mistakes[0]?.explanation).toBe("");
     expect(second.correction?.mistakes[0]?.fix).toBe("trgovini");
     expect(second.correction?.show_repeat_tip).toBe(false);
 
-    const third = await service.practice(7, "Grem v trgovina.", "comprehensive");
+    const third = await service.practice(7, "Grem v trgovina.");
     expect(third.correction?.mistakes[0]?.explanation).toBe(
       "After v expressing location, use the locative form.",
     );
@@ -238,11 +237,11 @@ describe("MessageService", () => {
     const { store, state } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    await service.practice(7, "Grem v trgovina.", "comprehensive");
+    await service.practice(7, "Grem v trgovina.");
     await store.resetConversation(7);
     expect(state.patterns.size).toBe(1);
 
-    const afterReset = await service.practice(7, "Grem v trgovina.", "comprehensive");
+    const afterReset = await service.practice(7, "Grem v trgovina.");
     expect(afterReset.correction?.mistakes[0]?.explanation).toBe("");
     expect(state.patterns.get("7:mistake:case.locative_after_v_location")?.occurrenceCount).toBe(2);
   });
@@ -270,12 +269,12 @@ describe("MessageService", () => {
     });
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const first = await service.practice(7, "Danes je lepo.", "comprehensive");
+    const first = await service.practice(7, "Danes je lepo.");
     expect(first.correction_display).toBe("none");
     expect(store.onPracticeTurnCompleted).toHaveBeenCalled();
     expect(state.settings.correctGuidanceShown).toBe(false);
 
-    const second = await service.practice(7, "Danes je lepo.", "comprehensive");
+    const second = await service.practice(7, "Danes je lepo.");
     expect(second.correction_display).toBe("card");
     expect(second.correction).not.toBeNull();
   });
@@ -305,7 +304,7 @@ describe("MessageService", () => {
 
     const explanations: string[] = [];
     for (let i = 0; i < 10; i += 1) {
-      const response = await service.practice(7, "Naredim kavo.", "comprehensive");
+      const response = await service.practice(7, "Naredim kavo.");
       explanations.push(response.correction?.fluency_tip?.explanation ?? "");
     }
 
@@ -348,7 +347,7 @@ describe("MessageService", () => {
 
     const explanations: string[] = [];
     for (let i = 0; i < 10; i += 1) {
-      const response = await service.practice(7, "Grem v trgovina.", "comprehensive");
+      const response = await service.practice(7, "Grem v trgovina.");
       explanations.push(response.correction?.mistakes?.[0]?.explanation ?? "");
     }
 
@@ -379,7 +378,7 @@ describe("MessageService", () => {
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const response = await service.practice(7, "Naredim kavo.", "comprehensive");
+    const response = await service.practice(7, "Naredim kavo.");
 
     expect(response.correction).toEqual(
       expect.objectContaining({
@@ -416,7 +415,7 @@ describe("MessageService", () => {
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    const response = await service.practice(7, "Jaz gre domov.", "comprehensive");
+    const response = await service.practice(7, "Jaz gre domov.");
 
     expect(response.correction).toEqual(
       expect.objectContaining({
@@ -449,7 +448,7 @@ describe("MessageService", () => {
     const { store } = createStore(baseSettings({ awaitingTopicChangeOpener: true }));
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    await service.practice(3, "Živjo", "comprehensive");
+    await service.practice(3, "Živjo");
 
     expect(store.patchSettings).toHaveBeenCalledWith(
       3,
@@ -511,14 +510,14 @@ describe("MessageService", () => {
     const { store } = createStore();
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    await service.practice(7, "Danes je lepo.", "comprehensive");
+    await service.practice(7, "Danes je lepo.");
     const firstBody = fetchMock.mock.calls[1]?.[1]?.body;
     if (typeof firstBody !== "string") throw new Error("Expected conversation body");
     expect(JSON.parse(firstBody).messages[0].content).toContain(
       "MAY include at most one short earned encouragement",
     );
 
-    await service.practice(7, "Danes je lepo.", "comprehensive");
+    await service.practice(7, "Danes je lepo.");
     const secondBody = fetchMock.mock.calls[4]?.[1]?.body;
     if (typeof secondBody !== "string") throw new Error("Expected conversation body");
     expect(JSON.parse(secondBody).messages[0].content).toContain("Do NOT include encouragement");
@@ -547,7 +546,7 @@ describe("MessageService", () => {
     );
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    await service.practice(7, "Danes je lepo.", "comprehensive");
+    await service.practice(7, "Danes je lepo.");
 
     expect(state.settings.practiceTurnCount).toBe(50);
     expect(state.settings.celebratedMilestones).toEqual([50]);
@@ -594,7 +593,7 @@ describe("MessageService", () => {
     );
     const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
 
-    await service.practice(7, "Rad hodim v hribe.", "comprehensive");
+    await service.practice(7, "Rad hodim v hribe.");
 
     const conversationBody = fetchMock.mock.calls[1]?.[1]?.body;
     if (typeof conversationBody !== "string") throw new Error("Expected conversation body");

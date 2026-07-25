@@ -67,17 +67,15 @@ async function userToken(userId = 42) {
     .sign(new TextEncoder().encode(config.jwtSecret));
 }
 
-function reliabilityByOp(
-  body: {
-    operations: Array<{
-      operation: string;
-      attempts: number;
-      successes: number;
-      failures: number;
-      success_rate: number | null;
-    }>;
-  },
-) {
+function reliabilityByOp(body: {
+  operations: Array<{
+    operation: string;
+    attempts: number;
+    successes: number;
+    failures: number;
+    success_rate: number | null;
+  }>;
+}) {
   return Object.fromEntries(body.operations.map((row) => [row.operation, row]));
 }
 
@@ -123,7 +121,6 @@ describe("practice-path reliability", () => {
       headers: { authorization: "Bearer token" },
       payload: {
         text: "Danes je lepo.",
-        correction_mode: "comprehensive",
         input_source: "text",
       },
     });
@@ -227,7 +224,6 @@ describe("practice-path reliability", () => {
       headers: { authorization: "Bearer token" },
       payload: {
         text: "Danes je lepo.",
-        correction_mode: "comprehensive",
         input_source: "text",
       },
     });
@@ -304,9 +300,9 @@ describe("full Tracked Operation catalog reliability", () => {
         source: input.source ?? "daily",
         createdAt: new Date(),
       })),
-      listRecentlyActiveLearners: vi.fn().mockResolvedValue([
-        { userId: 42, telegramId: 99, uiLang: "en" },
-      ]),
+      listRecentlyActiveLearners: vi
+        .fn()
+        .mockResolvedValue([{ userId: 42, telegramId: 99, uiLang: "en" }]),
       getLearnerPhraseForLocalDate: vi.fn().mockResolvedValue(null),
     });
 
@@ -509,9 +505,11 @@ describe("full Tracked Operation catalog reliability", () => {
 
   it("keeps abandoned Subscription checkout as attempt without forced fail", async () => {
     const { store } = createInMemoryStore();
-    const stripeFetch = vi.fn<typeof fetch>().mockResolvedValue(
-      Response.json({ id: "cs_abandoned", url: "https://checkout.stripe.test/abandoned" }),
-    );
+    const stripeFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ id: "cs_abandoned", url: "https://checkout.stripe.test/abandoned" }),
+      );
     const pool = { query: vi.fn().mockResolvedValue({ rows: [] }) };
     const subscriptions = new SubscriptionService(
       pool as never,

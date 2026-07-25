@@ -105,7 +105,6 @@ describe("user chat debug", () => {
       headers: { authorization: "Bearer token" },
       payload: {
         text: "Danes je lepo.",
-        correction_mode: "comprehensive",
         input_source: "voice",
       },
     });

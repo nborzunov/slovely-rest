@@ -3,10 +3,7 @@ import crypto from "node:crypto";
 import type { Pool } from "pg";
 
 import { LocaleCatalog } from "./locale-catalog.js";
-import type {
-  FinalizeOperationAttemptInput,
-  OperationAttemptInput,
-} from "./tracked-operations.js";
+import type { FinalizeOperationAttemptInput, OperationAttemptInput } from "./tracked-operations.js";
 
 export const FREE_TRIAL_BILLABLE_LIMIT = 10;
 
