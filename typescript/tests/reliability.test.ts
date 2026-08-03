@@ -95,7 +95,8 @@ describe("practice-path reliability", () => {
         }),
       )
       .mockResolvedValueOnce(llmText("Res je. Kam greš?"))
-      .mockResolvedValueOnce(emptyMemoryUpdate());
+      .mockResolvedValueOnce(emptyMemoryUpdate())
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }));
     const messageService = await MessageService.create(config, store, "prompts", fetchMock);
     const stt: SttProvider = {
       transcribe: vi.fn().mockResolvedValue({
@@ -194,7 +195,7 @@ describe("practice-path reliability", () => {
     }>();
     expect(failureBody).toMatchObject({ operation: "tts", total: 1 });
     expect(failureBody.failures[0]?.operation).toBe("tts");
-    expect(failureBody.failures[0]?.error_message ?? "").toMatch(/OPENAI_API_KEY|TTS/i);
+    expect(failureBody.failures[0]?.error_message ?? "").toMatch(/OpenRouter TTS|TTS/i);
 
     await app.close();
   });

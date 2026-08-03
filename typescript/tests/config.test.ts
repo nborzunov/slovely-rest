@@ -22,7 +22,11 @@ describe("loadConfig", () => {
     });
     expect(config.serviceTokens.get("rest-token")).toBe("internal");
     expect(config.speech.sttProvider).toBe("chain");
-    expect(config.speech.sttModel).toBe("scribe_v2->fallback->gemini-3.1-pro-preview@high");
+    expect(config.speech.sttModel).toBe(
+      "scribe_v2->fallback->google/gemini-3.1-pro-preview@high",
+    );
+    expect(config.speech.ttsModel).toBe("openai/gpt-4o-mini-tts");
+    expect(config.runtimeDefaults.tts_provider).toBe("openrouter");
   });
 
   it("rejects an inverted pool range", () => {

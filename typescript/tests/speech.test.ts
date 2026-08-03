@@ -27,21 +27,23 @@ describe("direct audio providers", () => {
     });
   });
 
-  it("preserves the audio format in direct STT multipart uploads", async () => {
+  it("preserves the audio format in OpenRouter STT multipart uploads", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ text: "Danes" }));
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
-      OPENAI_API_KEY: "openai-token",
       STT_PROVIDER: "openai",
+      STT_MODEL: "whisper-1",
     });
     const provider = createStt(config, fetchMock);
     await provider.transcribe(new Uint8Array([1, 2, 3]), "audio/wav");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
     const body = fetchMock.mock.calls[0]?.[1]?.body;
     expect(body).toBeInstanceOf(FormData);
     expect((body as FormData).get("file")).toMatchObject({ name: "voice.wav", type: "audio/wav" });
+    expect((body as FormData).get("model")).toBe("openai/whisper-1");
   });
 
   it("keeps a confident ElevenLabs Scribe v2 result", async () => {
@@ -83,8 +85,10 @@ describe("direct audio providers", () => {
         rawResponse: {
           text: "Napačen prepis",
           words: [
-            { type: "word", logprob: -0.5 },
-            { type: "word", logprob: -0.2 },
+            { type: "word", logprob: -0.22 },
+            { type: "word", logprob: -0.22 },
+            { type: "word", logprob: -0.1 },
+            { type: "word", logprob: -0.1 },
           ],
         },
       }),
@@ -127,10 +131,11 @@ describe("direct audio providers", () => {
     expect(analysis.reasons).toContain("low_avg_logprob");
   });
 
-  it("sends audio, Slovenian prompt, previous assistant context, strict JSON, and high thinking to Gemini", async () => {
+  it("sends audio, Slovenian prompt, previous assistant context, and reasoning via OpenRouter", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
-        candidates: [{ content: { parts: [{ text: '{"transcript":"Danes je lepo."}' }] } }],
+        model: "google/gemini-3.1-pro-preview",
+        choices: [{ message: { content: '{"transcript":"Danes je lepo."}' } }],
       }),
     );
     const config = loadConfig({
@@ -138,33 +143,38 @@ describe("direct audio providers", () => {
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
-      GEMINI_API_KEY: "gemini-token",
     });
-    const provider = createSttForModel(config, "gemini", "gemini-3.1-pro-preview@high", fetchMock);
+    const provider = createSttForModel(
+      config,
+      "gemini",
+      "google/gemini-3.1-pro-preview@high",
+      fetchMock,
+    );
     await provider.transcribe(new Uint8Array([1, 2, 3]), "audio/ogg", undefined, {
       previousAssistantMessage: "Kako je vreme danes?",
     });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
     const body = fetchMock.mock.calls[0]?.[1]?.body;
     if (typeof body !== "string") throw new Error("Expected JSON request");
     const request = JSON.parse(body) as {
-      contents: Array<{ parts: Array<Record<string, unknown>> }>;
-      generationConfig: Record<string, unknown>;
+      model: string;
+      messages: Array<{ content: Array<Record<string, unknown>> }>;
+      reasoning_effort?: string;
+      response_format?: { type: string };
     };
-    expect(JSON.stringify(request.contents)).toContain("Kako je vreme danes?");
-    expect(request.contents[0]?.parts.some((part) => "inlineData" in part)).toBe(true);
-    expect(request.generationConfig).toMatchObject({
-      responseMimeType: "application/json",
-      thinkingConfig: { thinkingLevel: "HIGH" },
-    });
+    expect(request.model).toBe("google/gemini-3.1-pro-preview");
+    expect(JSON.stringify(request.messages)).toContain("Kako je vreme danes?");
+    expect(request.messages[0]?.content.some((part) => part.type === "input_audio")).toBe(true);
+    expect(request.reasoning_effort).toBe("high");
+    expect(request.response_format?.type).toBe("json_schema");
   });
 
-  it("sends Slovenian TTS directly to the audio provider", async () => {
+  it("sends Slovenian TTS through OpenRouter", async () => {
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
-      OPENAI_API_KEY: "openai-token",
     });
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -174,7 +184,12 @@ describe("direct audio providers", () => {
     );
     const body = fetchMock.mock.calls[0]?.[1]?.body;
     if (typeof body !== "string") throw new Error("Expected JSON request");
-    expect(JSON.parse(body)).toMatchObject({ input: "Živjo", speed: 0.9 });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.openai.com/v1/audio/speech");
+    expect(JSON.parse(body)).toMatchObject({
+      input: "Živjo",
+      speed: 0.9,
+      model: "openai/gpt-4o-mini-tts",
+      response_format: "opus",
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/audio/speech");
   });
 });

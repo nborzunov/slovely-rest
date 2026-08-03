@@ -29,16 +29,13 @@ const schema = z.object({
   OPENROUTER_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
   OPENROUTER_MAX_TOKENS: z.coerce.number().int().min(1).max(4096).default(2048),
   LLM_TIMEOUT_SECONDS: z.coerce.number().positive().default(45),
-  STT_PROVIDER: z.enum(["chain", "openai", "deepgram", "elevenlabs", "gemini"]).default("chain"),
-  STT_FALLBACK_PROVIDER: z.enum(["", "openai", "deepgram", "elevenlabs"]).default(""),
-  STT_MODEL: z.string().default("scribe_v2->fallback->gemini-3.1-pro-preview@high"),
+  STT_PROVIDER: z.enum(["chain", "openai", "elevenlabs", "gemini"]).default("chain"),
+  STT_FALLBACK_PROVIDER: z.enum(["", "openai", "elevenlabs", "gemini"]).default(""),
+  STT_MODEL: z.string().default("scribe_v2->fallback->google/gemini-3.1-pro-preview@high"),
   STT_TIMEOUT_SECONDS: z.coerce.number().positive().default(45),
-  OPENAI_API_KEY: z.string().default(""),
-  DEEPGRAM_API_KEY: z.string().default(""),
   ELEVEN_API_KEY: z.string().default(""),
   ELEVENLABS_API_KEY: z.string().default(""),
-  GEMINI_API_KEY: z.string().default(""),
-  TTS_MODEL: z.string().default("gpt-4o-mini-tts"),
+  TTS_MODEL: z.string().default("openai/gpt-4o-mini-tts"),
   TTS_VOICE: z.string().default("onyx"),
   TTS_TIMEOUT_SECONDS: z.coerce.number().positive().default(30),
   TELEGRAM_BOT_TOKEN: z.string().default(""),
@@ -66,7 +63,7 @@ const schema = z.object({
   STT_PROMPT: z
     .string()
     .default("Slovenian language learner practice. Transcribe spoken Slovenian accurately."),
-  TTS_PROVIDER: z.string().default("openai"),
+  TTS_PROVIDER: z.string().default("openrouter"),
 });
 
 export type RestConfig = ReturnType<typeof loadConfig>;
@@ -114,10 +111,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       sttFallbackProvider: value.STT_FALLBACK_PROVIDER || undefined,
       sttModel: value.STT_MODEL,
       sttTimeoutMs: value.STT_TIMEOUT_SECONDS * 1000,
-      openaiApiKey: value.OPENAI_API_KEY,
-      deepgramApiKey: value.DEEPGRAM_API_KEY,
       elevenlabsApiKey: value.ELEVENLABS_API_KEY || value.ELEVEN_API_KEY,
-      geminiApiKey: value.GEMINI_API_KEY,
       sttPrompt: value.STT_PROMPT,
       ttsModel: value.TTS_MODEL,
       ttsVoice: value.TTS_VOICE,

@@ -433,7 +433,7 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
         models: z
           .array(
             z.object({
-              provider: z.enum(["chain", "openai", "gemini", "elevenlabs", "deepgram"]),
+              provider: z.enum(["chain", "openai", "gemini", "elevenlabs"]),
               model: z.string().min(1),
             }),
           )
@@ -452,9 +452,9 @@ export function registerAdminRoutes(app: FastifyInstance, config: RestConfig): v
   });
   app.get("/v1/admin/stt-eval/gemini-models", { preHandler: admin }, () => ({
     models: [
-      "gemini-3.1-pro-preview@low",
-      "gemini-3.1-pro-preview@mid",
-      "gemini-3.1-pro-preview@high",
+      "google/gemini-3.1-pro-preview@low",
+      "google/gemini-3.1-pro-preview@mid",
+      "google/gemini-3.1-pro-preview@high",
     ],
   }));
   app.get(

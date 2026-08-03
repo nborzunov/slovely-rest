@@ -490,7 +490,7 @@ describe("REST lifecycle", () => {
       stt: {
         transcribe: vi
           .fn()
-          .mockRejectedValue(new SpeechProviderError("Deepgram returned 503", "deepgram")),
+          .mockRejectedValue(new SpeechProviderError("OpenRouter STT returned 503", "openai")),
       } as never,
     });
 
@@ -507,7 +507,7 @@ describe("REST lifecycle", () => {
     expect(response.json()).toMatchObject({
       detail: "Voice processing is temporarily unavailable. Please try again.",
     });
-    expect(JSON.stringify(response.json())).not.toContain("Deepgram");
+    expect(JSON.stringify(response.json())).not.toContain("OpenRouter");
     await app.close();
   });
 });

@@ -129,21 +129,42 @@ export class OpenRouterGateway {
         }),
       });
       if (!response.ok) {
+        const detail = (await response.text()).slice(0, 500);
         throw new LlmGatewayError(
-          `OpenRouter returned ${response.status}`,
+          `OpenRouter returned ${response.status}${detail ? `: ${detail}` : ""}`,
           response.status === 429 ? "rate_limit" : "provider",
           response.status === 408 || response.status === 429 || response.status >= 500,
         );
       }
-      const parsed = responseSchema.parse(await response.json());
-      if (parsed.choices[0]?.finish_reason === "length") {
+      const body: unknown = await response.json();
+      const parsed = responseSchema.safeParse(body);
+      if (!parsed.success) {
+        const providerError =
+          body &&
+          typeof body === "object" &&
+          "error" in body &&
+          body.error &&
+          typeof body.error === "object" &&
+          "message" in body.error &&
+          typeof body.error.message === "string"
+            ? body.error.message
+            : undefined;
+        throw new LlmGatewayError(
+          providerError
+            ? `OpenRouter response error: ${providerError}`
+            : `OpenRouter returned an unexpected completion payload: ${parsed.error.message}`,
+          "provider",
+          true,
+        );
+      }
+      if (parsed.data.choices[0]?.finish_reason === "length") {
         throw new LlmGatewayError(
           "Structured output exceeded its token budget",
           "validation",
           true,
         );
       }
-      const content = parsed.choices[0]?.message.content ?? "";
+      const content = parsed.data.choices[0]?.message.content ?? "";
       let value: unknown = content;
       if (input.schema) {
         try {
@@ -159,12 +180,12 @@ export class OpenRouterGateway {
       return {
         value: value as T extends string ? string : T,
         requestedModel: model,
-        actualModel: parsed.model,
+        actualModel: parsed.data.model,
         usage: {
-          promptTokens: parsed.usage.prompt_tokens,
-          completionTokens: parsed.usage.completion_tokens,
-          totalTokens: parsed.usage.total_tokens,
-          ...(parsed.usage.cost === undefined ? {} : { cost: parsed.usage.cost }),
+          promptTokens: parsed.data.usage.prompt_tokens,
+          completionTokens: parsed.data.usage.completion_tokens,
+          totalTokens: parsed.data.usage.total_tokens,
+          ...(parsed.data.usage.cost === undefined ? {} : { cost: parsed.data.usage.cost }),
         },
       };
     } finally {

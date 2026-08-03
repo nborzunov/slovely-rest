@@ -39,6 +39,19 @@ function audioFilename(contentType: string): string {
   return "voice.ogg";
 }
 
+function audioFormat(contentType: string): string {
+  if (contentType.includes("wav")) return "wav";
+  if (contentType.includes("mpeg") || contentType.includes("mp3")) return "mp3";
+  if (contentType.includes("mp4") || contentType.includes("m4a")) return "m4a";
+  if (contentType.includes("webm")) return "webm";
+  if (contentType.includes("flac")) return "flac";
+  return "ogg";
+}
+
+function withProviderPrefix(model: string, provider: string): string {
+  return model.includes("/") ? model : `${provider}/${model}`;
+}
+
 function normalizedText(value: unknown): string {
   return typeof value === "string" ? value.trim().replaceAll(/\s+/g, " ") : "";
 }
@@ -60,9 +73,9 @@ function contextualPrompt(config: RestConfig["speech"], context?: SttContext): s
 
 export class OpenAiStt implements SttProvider {
   constructor(
-    private readonly config: RestConfig["speech"],
+    private readonly config: RestConfig,
     private readonly fetchImpl: typeof fetch,
-    private readonly model = config.sttModel,
+    private readonly model = config.speech.sttModel,
   ) {}
   async transcribe(
     audio: Uint8Array,
@@ -70,24 +83,23 @@ export class OpenAiStt implements SttProvider {
     signal?: AbortSignal,
     context?: SttContext,
   ): Promise<Transcription> {
-    if (!this.config.openaiApiKey)
-      throw new SpeechProviderError("OPENAI_API_KEY is missing", "openai", false);
     const started = performance.now();
+    const model = withProviderPrefix(this.model, "openai");
     const form = new FormData();
-    form.set("model", this.model);
+    form.set("model", model);
     form.set("language", "sl");
-    const prompt = contextualPrompt(this.config, context);
+    const prompt = contextualPrompt(this.config.speech, context);
     if (prompt) form.set("prompt", prompt);
     form.set("file", new Blob([audio], { type: contentType }), audioFilename(contentType));
-    const response = await this.fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
+    const response = await this.fetchImpl(`${this.config.openrouter.baseUrl}/audio/transcriptions`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${this.config.openaiApiKey}` },
+      headers: { Authorization: `Bearer ${this.config.openrouter.apiKey}` },
       body: form,
       ...(signal ? { signal } : {}),
     });
     if (!response.ok)
       throw new SpeechProviderError(
-        `OpenAI STT returned ${response.status}`,
+        `OpenRouter STT returned ${response.status}`,
         "openai",
         response.status === 408 || response.status === 429 || response.status >= 500,
         await response.text(),
@@ -95,61 +107,11 @@ export class OpenAiStt implements SttProvider {
     const value = z.object({ text: z.string() }).parse(await response.json());
     const text = normalizedText(value.text);
     if (!text)
-      throw new SpeechProviderError("OpenAI STT returned empty text", "openai", true, value);
+      throw new SpeechProviderError("OpenRouter STT returned empty text", "openai", true, value);
     return {
       text,
       provider: "openai",
-      model: this.model,
-      latencyMs: Math.round(performance.now() - started),
-      rawResponse: value,
-    };
-  }
-}
-
-export class DeepgramStt implements SttProvider {
-  constructor(
-    private readonly config: RestConfig["speech"],
-    private readonly fetchImpl: typeof fetch,
-    private readonly model = "nova-3",
-  ) {}
-  async transcribe(
-    audio: Uint8Array,
-    contentType: string,
-    signal?: AbortSignal,
-  ): Promise<Transcription> {
-    if (!this.config.deepgramApiKey)
-      throw new SpeechProviderError("DEEPGRAM_API_KEY is missing", "deepgram", false);
-    const started = performance.now();
-    const query = new URLSearchParams({ language: "sl", model: this.model });
-    const response = await this.fetchImpl(
-      `https://api.deepgram.com/v1/listen?${query.toString()}`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Token ${this.config.deepgramApiKey}`,
-          "Content-Type": contentType,
-        },
-        body: audio,
-        ...(signal ? { signal } : {}),
-      },
-    );
-    if (!response.ok)
-      throw new SpeechProviderError(
-        `Deepgram returned ${response.status}`,
-        "deepgram",
-        response.status === 408 || response.status === 429 || response.status >= 500,
-        await response.text(),
-      );
-    const value = (await response.json()) as {
-      results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> };
-    };
-    const text = normalizedText(value.results?.channels?.[0]?.alternatives?.[0]?.transcript);
-    if (!text)
-      throw new SpeechProviderError("Deepgram returned empty text", "deepgram", true, value);
-    return {
-      text,
-      provider: "deepgram",
-      model: this.model,
+      model,
       latencyMs: Math.round(performance.now() - started),
       rawResponse: value,
     };
@@ -229,17 +191,18 @@ export class ElevenLabsStt implements SttProvider {
   }
 }
 
-const geminiResponse = z.object({
-  candidates: z.array(
-    z.object({ content: z.object({ parts: z.array(z.object({ text: z.string().optional() })) }) }),
-  ),
+const openRouterChatResponse = z.object({
+  model: z.string().optional(),
+  choices: z
+    .array(z.object({ message: z.object({ content: z.string().nullable().optional() }) }))
+    .min(1),
 });
 
 export class GeminiStt implements SttProvider {
   constructor(
-    private readonly config: RestConfig["speech"],
+    private readonly config: RestConfig,
     private readonly fetchImpl: typeof fetch,
-    private readonly requestedModel = "gemini-3.1-pro-preview@high",
+    private readonly requestedModel = "google/gemini-3.1-pro-preview@high",
   ) {}
   async transcribe(
     audio: Uint8Array,
@@ -247,57 +210,61 @@ export class GeminiStt implements SttProvider {
     signal?: AbortSignal,
     context?: SttContext,
   ): Promise<Transcription> {
-    if (!this.config.geminiApiKey)
-      throw new SpeechProviderError("GEMINI_API_KEY is missing", "gemini", false);
     const started = performance.now();
-    const [apiModel, thinkingLevel] = this.requestedModel.split("@");
-    const prompt = `${contextualPrompt(this.config, context)}\n\nReturn strict JSON only as {"transcript":"..."}. Do not explain, translate, or add markdown.`;
-    const response = await this.fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(apiModel ?? this.requestedModel)}:generateContent?key=${encodeURIComponent(this.config.geminiApiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: contentType,
-                    data: Buffer.from(audio).toString("base64"),
-                  },
+    const [rawModel, thinkingLevel] = this.requestedModel.split("@");
+    const model = withProviderPrefix(rawModel ?? this.requestedModel, "google");
+    const prompt = `${contextualPrompt(this.config.speech, context)}\n\nReturn strict JSON only as {"transcript":"..."}. Do not explain, translate, or add markdown.`;
+    const response = await this.fetchImpl(`${this.config.openrouter.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.openrouter.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: prompt },
+              {
+                type: "input_audio",
+                input_audio: {
+                  data: Buffer.from(audio).toString("base64"),
+                  format: audioFormat(contentType),
                 },
-                { text: prompt },
-              ],
-            },
-          ],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: { transcript: { type: "STRING" } },
+              },
+            ],
+          },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "transcript_output",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              properties: { transcript: { type: "string" } },
               required: ["transcript"],
             },
-            ...(thinkingLevel
-              ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } }
-              : {}),
           },
-        }),
-        ...(signal ? { signal } : {}),
-      },
-    );
+        },
+        ...(thinkingLevel ? { reasoning_effort: thinkingLevel } : {}),
+      }),
+      ...(signal ? { signal } : {}),
+    });
     if (!response.ok) {
       const raw = await response.text();
       throw new SpeechProviderError(
-        `Gemini STT returned ${response.status}`,
+        `OpenRouter Gemini STT returned ${response.status}`,
         "gemini",
         response.status === 408 || response.status === 429 || response.status >= 500,
         raw,
       );
     }
-    const value = geminiResponse.parse(await response.json());
-    const rawText =
-      value.candidates[0]?.content.parts.map((part) => part.text ?? "").join("") ?? "";
+    const value = openRouterChatResponse.parse(await response.json());
+    const rawText = value.choices[0]?.message.content ?? "";
     let transcript = "";
     try {
       transcript = normalizedText(
@@ -325,6 +292,7 @@ export class GeminiStt implements SttProvider {
 
 export type ConfidenceAnalysis = {
   suspicious: boolean;
+  garbage: boolean;
   reasons: string[];
   avgLogprob?: number;
   medianLogprob?: number;
@@ -336,14 +304,15 @@ export type ConfidenceAnalysis = {
 
 export function analyzeElevenLabs(result: Transcription): ConfidenceAnalysis {
   const raw = elevenLabsResponse.safeParse(result.rawResponse);
-  if (!raw.success) return { suspicious: true, reasons: ["missing_raw_payload"], wordCount: 0 };
+  if (!raw.success)
+    return { suspicious: true, garbage: true, reasons: ["missing_raw_payload"], wordCount: 0 };
   if (containsCyrillic(result.text))
-    return { suspicious: true, reasons: ["cyrillic_output"], wordCount: 0 };
+    return { suspicious: true, garbage: true, reasons: ["cyrillic_output"], wordCount: 0 };
   const logprobs = (raw.data.words ?? [])
     .filter((word) => word.type === "word" && typeof word.logprob === "number")
     .map((word) => word.logprob as number);
   if (!logprobs.length)
-    return { suspicious: true, reasons: ["missing_word_logprobs"], wordCount: 0 };
+    return { suspicious: true, garbage: true, reasons: ["missing_word_logprobs"], wordCount: 0 };
   const sorted = [...logprobs].sort((a, b) => a - b);
   const avg = logprobs.reduce((sum, value) => sum + value, 0) / logprobs.length;
   const middle = Math.floor(sorted.length / 2);
@@ -362,6 +331,9 @@ export function analyzeElevenLabs(result: Transcription): ConfidenceAnalysis {
   if (worst <= -0.65) reasons.push("very_low_single_word_logprob");
   if (worst <= -0.4 && avg <= -0.1) reasons.push("single_word_instability");
   if (lowRatio >= 0.34) reasons.push("high_low_confidence_word_ratio");
+
+  const garbage = avg <= -0.3 || lowRatio >= 0.6 || worstQuartile <= -0.5 || median <= -0.25;
+
   const strong = new Set([
     "cyrillic_output",
     "missing_raw_payload",
@@ -373,6 +345,7 @@ export function analyzeElevenLabs(result: Transcription): ConfidenceAnalysis {
   ]);
   return {
     suspicious: reasons.some((reason) => strong.has(reason)) || reasons.length >= 2,
+    garbage,
     reasons,
     avgLogprob: avg,
     medianLogprob: median,
@@ -410,6 +383,14 @@ export class QualityChainedStt implements SttProvider {
         analysis,
         raw_response: first.rawResponse,
       });
+      if (analysis.garbage) {
+        throw new SpeechProviderError(
+          "we couldn't proceed your audio, please try speaking louder",
+          "elevenlabs",
+          false, // not retryable because audio is inherently bad
+          first.rawResponse,
+        );
+      }
       if (!analysis.suspicious)
         return {
           ...first,
@@ -430,6 +411,10 @@ export class QualityChainedStt implements SttProvider {
         error_message: String(error),
         raw_response: error instanceof SpeechProviderError ? error.rawResponse : undefined,
       });
+      // If it's a hard error like our 'speak louder' error, rethrow immediately
+      if (error instanceof SpeechProviderError && !error.retryable) {
+        throw error;
+      }
       decision = { reason: "elevenlabs_failed", error: String(error) };
     }
     try {
@@ -500,7 +485,7 @@ export class ChainedStt implements SttProvider {
 }
 
 function chainModels(model: string): { primary: string; fallback: string } {
-  const [primary = "scribe_v2", fallback = "gemini-3.1-pro-preview@high"] =
+  const [primary = "scribe_v2", fallback = "google/gemini-3.1-pro-preview@high"] =
     model.split("->fallback->");
   return { primary, fallback };
 }
@@ -513,19 +498,19 @@ export function createSttForModel(
 ): SttProvider {
   if (providerName === "chain") {
     const models = chainModels(model);
-    const fallback = models.fallback.startsWith("gemini-")
-      ? new GeminiStt(config.speech, fetchImpl, models.fallback)
-      : new OpenAiStt(config.speech, fetchImpl, models.fallback);
+    const fallback =
+      models.fallback.includes("gemini") || models.fallback.startsWith("google/")
+        ? new GeminiStt(config, fetchImpl, models.fallback)
+        : new OpenAiStt(config, fetchImpl, models.fallback);
     return new QualityChainedStt(
       new ElevenLabsStt(config.speech, fetchImpl, models.primary),
       fallback,
       `${models.primary}->fallback->${models.fallback}`,
     );
   }
-  if (providerName === "gemini") return new GeminiStt(config.speech, fetchImpl, model);
-  if (providerName === "deepgram") return new DeepgramStt(config.speech, fetchImpl, model);
+  if (providerName === "gemini") return new GeminiStt(config, fetchImpl, model);
   if (providerName === "elevenlabs") return new ElevenLabsStt(config.speech, fetchImpl, model);
-  return new OpenAiStt(config.speech, fetchImpl, model);
+  return new OpenAiStt(config, fetchImpl, model);
 }
 
 export function createStt(config: RestConfig, fetchImpl: typeof fetch = fetch): SttProvider {
@@ -565,7 +550,7 @@ export function createRuntimeStt(
           ...config,
           speech: { ...config.speech, sttPrompt: prompt },
         };
-        const supported = new Set(["chain", "openai", "gemini", "elevenlabs", "deepgram"]);
+        const supported = new Set(["chain", "openai", "gemini", "elevenlabs"]);
         if (!supported.has(providerName))
           throw new SpeechProviderError(
             `Unsupported runtime STT provider: ${providerName}`,
@@ -593,16 +578,16 @@ export async function synthesizeSlovenian(
   speed: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<Uint8Array> {
-  if (!config.speech.openaiApiKey)
-    throw new SpeechProviderError("OPENAI_API_KEY is missing", "openai");
-  const response = await fetchImpl("https://api.openai.com/v1/audio/speech", {
+  const model = withProviderPrefix(config.speech.ttsModel, "openai");
+  // ponytail: OpenRouter docs list mp3/pcm; opus is OpenAI-compatible and needed for Telegram voice bubbles.
+  const response = await fetchImpl(`${config.openrouter.baseUrl}/audio/speech`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${config.speech.openaiApiKey}`,
+      Authorization: `Bearer ${config.openrouter.apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: config.speech.ttsModel,
+      model,
       voice: config.speech.ttsVoice,
       input: text,
       speed,
@@ -611,6 +596,6 @@ export async function synthesizeSlovenian(
     signal: AbortSignal.timeout(config.speech.ttsTimeoutMs),
   });
   if (!response.ok)
-    throw new SpeechProviderError(`OpenAI TTS returned ${response.status}`, "openai");
+    throw new SpeechProviderError(`OpenRouter TTS returned ${response.status}`, "openrouter");
   return new Uint8Array(await response.arrayBuffer());
 }

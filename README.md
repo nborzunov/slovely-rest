@@ -23,19 +23,21 @@ All `/v1/*` routes require `Authorization: Bearer $REST_API_TOKEN`.
 
 ## Text generation
 
-All conversation, correction, phrase-generation, and evaluation text requests use OpenRouter. Set `OPENROUTER_API_KEY` and `JWT_SECRET` (a random value of at least 16 characters). Safe model, provider, retry, and privacy defaults live in `.env.defaults`; environment variables override them. Prompt and response logging is disabled by default.
+All conversation, correction, phrase-generation, evaluation, OpenAI/Gemini STT, and TTS requests use OpenRouter. Set `OPENROUTER_API_KEY` and `JWT_SECRET` (a random value of at least 16 characters). Safe model, provider, retry, and privacy defaults live in `.env.defaults`; environment variables override them. Prompt and response logging is disabled by default.
 
-OpenRouter is text-only. Speech providers are configured separately. The default production STT chain needs an ElevenLabs key (`ELEVEN_API_KEY`, retained for compatibility, or `ELEVENLABS_API_KEY`) and `GEMINI_API_KEY`.
+The default production STT chain still needs an ElevenLabs key (`ELEVEN_API_KEY`, retained for compatibility, or `ELEVENLABS_API_KEY`) for Scribe v2. Gemini fallback and TTS go through OpenRouter.
 
 ## Speech-to-text (STT)
 
-Default STT is the restored quality-routed chain: **ElevenLabs Scribe v2 first**, then **Gemini 3.1 Pro Preview with high thinking** only when Scribe's word confidence is suspicious or the primary request fails. Gemini receives the Slovenian prompt and previous assistant context.
+Default STT is the restored quality-routed chain: **ElevenLabs Scribe v2 first**, then **Gemini 3.1 Pro Preview with high thinking** (via OpenRouter) only when Scribe's word confidence is suspicious or the primary request fails. Gemini receives the Slovenian prompt and previous assistant context.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `STT_PROVIDER` | `chain` | `chain`, `openai`, `deepgram`, `elevenlabs`, or `gemini` |
-| `STT_MODEL` | `scribe_v2->fallback->gemini-3.1-pro-preview@high` | Speech transcription model or chain |
+| `STT_PROVIDER` | `chain` | `chain`, `openai`, `elevenlabs`, or `gemini` |
+| `STT_MODEL` | `scribe_v2->fallback->google/gemini-3.1-pro-preview@high` | Speech transcription model or chain |
 | `STT_PROMPT` | built-in prompt | Prompt used to guide transcription |
+| `TTS_PROVIDER` | `openrouter` | Speech synthesis via OpenRouter |
+| `TTS_MODEL` | `openai/gpt-4o-mini-tts` | OpenRouter TTS model id |
 
 The admin STT evaluator runs selected models against `eval/stt_samples`, stores every transcription and raw provider response, and calculates WER, CER, semantic score, and latency. Retesting one result does not run the whole corpus.
 
