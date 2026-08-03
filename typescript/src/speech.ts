@@ -91,12 +91,15 @@ export class OpenAiStt implements SttProvider {
     const prompt = contextualPrompt(this.config.speech, context);
     if (prompt) form.set("prompt", prompt);
     form.set("file", new Blob([audio], { type: contentType }), audioFilename(contentType));
-    const response = await this.fetchImpl(`${this.config.openrouter.baseUrl}/audio/transcriptions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.config.openrouter.apiKey}` },
-      body: form,
-      ...(signal ? { signal } : {}),
-    });
+    const response = await this.fetchImpl(
+      `${this.config.openrouter.baseUrl}/audio/transcriptions`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.config.openrouter.apiKey}` },
+        body: form,
+        ...(signal ? { signal } : {}),
+      },
+    );
     if (!response.ok)
       throw new SpeechProviderError(
         `OpenRouter STT returned ${response.status}`,

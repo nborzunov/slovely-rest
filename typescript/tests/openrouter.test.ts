@@ -125,9 +125,13 @@ describe("OpenRouterGateway", () => {
   });
 
   it("surfaces provider error envelopes that arrive with HTTP 200", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockImplementation(() =>
-      Promise.resolve(Response.json({ error: { message: "Provider returned error", code: 502 } })),
-    );
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() =>
+        Promise.resolve(
+          Response.json({ error: { message: "Provider returned error", code: 502 } }),
+        ),
+      );
     const error = await new OpenRouterGateway(config, fetchMock)
       .generate({
         purpose: "correction",
