@@ -10,6 +10,7 @@ const config = loadConfig({
   TELEGRAM_REST_API_TOKEN: "telegram-token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  ELEVENLABS_API_KEY: "eleven-token",
 });
 
 describe("authentication", () => {

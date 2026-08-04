@@ -34,6 +34,7 @@ describe("direct audio providers", () => {
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      ELEVENLABS_API_KEY: "eleven-token",
       STT_PROVIDER: "openai",
       STT_MODEL: "whisper-1",
     });
@@ -143,6 +144,7 @@ describe("direct audio providers", () => {
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      ELEVENLABS_API_KEY: "eleven-token",
     });
     const provider = createSttForModel(
       config,
@@ -169,27 +171,50 @@ describe("direct audio providers", () => {
     expect(request.response_format?.type).toBe("json_schema");
   });
 
-  it("sends Slovenian TTS through OpenRouter", async () => {
+  it("sends Slovenian TTS through OpenRouter and transcodes for Telegram voice", async () => {
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      ELEVENLABS_API_KEY: "eleven-token",
     });
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
-    await expect(synthesizeSlovenian(config, "Živjo", 0.9, fetchMock)).resolves.toEqual(
-      new Uint8Array([1, 2, 3]),
+    const transcode = vi.fn().mockResolvedValue(new Uint8Array([4, 5, 6]));
+    await expect(synthesizeSlovenian(config, "Živjo", 0.9, fetchMock, transcode)).resolves.toEqual(
+      new Uint8Array([4, 5, 6]),
     );
+    expect(transcode).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]));
     const body = fetchMock.mock.calls[0]?.[1]?.body;
     if (typeof body !== "string") throw new Error("Expected JSON request");
     expect(JSON.parse(body)).toMatchObject({
       input: "Živjo",
       speed: 0.9,
       model: "openai/gpt-4o-mini-tts",
-      response_format: "opus",
+      response_format: "mp3",
     });
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/audio/speech");
+  });
+
+  it("includes OpenRouter TTS rejection details", async () => {
+    const config = loadConfig({
+      DATABASE_URL: "postgresql://localhost/slovely",
+      REST_API_TOKEN: "token",
+      JWT_SECRET: "0123456789abcdef",
+      OPENROUTER_API_KEY: "openrouter-token",
+      ELEVENLABS_API_KEY: "eleven-token",
+    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("bad response_format", { status: 400 }));
+
+    const result = expect(synthesizeSlovenian(config, "Živjo", 1, fetchMock)).rejects;
+    await result.toThrow("bad response_format");
+    await result.toMatchObject({
+      name: "SpeechProviderError",
+      retryable: false,
+    });
   });
 });

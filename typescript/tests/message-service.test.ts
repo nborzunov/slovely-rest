@@ -38,6 +38,7 @@ function testConfig() {
     JWT_SECRET: "0123456789abcdef",
     OPENROUTER_API_KEY: "openrouter-token",
     OPENROUTER_MAX_RETRIES: "1",
+    ELEVENLABS_API_KEY: "eleven-token",
   });
 }
 
@@ -97,7 +98,10 @@ describe("MessageService", () => {
     expect(response.correction).toBeNull();
     expect(response.correction_display).toBe("unavailable");
     expect(response.integration_errors).toEqual([
-      expect.objectContaining({ step: "correction", error: "OpenRouter returned 503" }),
+      expect.objectContaining({
+        step: "correction",
+        error: "OpenRouter returned 503: correction unavailable",
+      }),
     ]);
     const correctionBody = fetchMock.mock.calls[0]?.[1]?.body;
     if (typeof correctionBody !== "string") throw new Error("Expected correction request body");
@@ -116,6 +120,44 @@ describe("MessageService", () => {
     expect(conversationRequest.messages[0]?.content).not.toMatch(
       /\{(?:topic|history|level|encouragement_policy)\}/,
     );
+  });
+
+  it("bounds correction prompt history to recent compact context", async () => {
+    const correctPayload = {
+      original: "Danes je lepo.",
+      corrected: "Danes je lepo.",
+      mistakes: [],
+      fluency_tip: null,
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(llmJson(correctPayload))
+      .mockResolvedValueOnce(llmText("Res je. Kam greš?"))
+      .mockResolvedValueOnce(emptyMemoryUpdate());
+    const { store, state } = createStore();
+    state.history.push(
+      { role: "assistant", content: `old ${"x".repeat(1000)}` },
+      { role: "user", content: "old answer" },
+      { role: "assistant", content: "Kaj delaš danes?" },
+      { role: "user", content: "Grem v mesto." },
+      { role: "assistant", content: "Kaj boš kupil?" },
+      { role: "user", content: "Kruh." },
+      { role: "assistant", content: `Zadnje vprašanje ${"y".repeat(1000)}` },
+    );
+    const service = await MessageService.create(testConfig(), store, "prompts", fetchMock);
+
+    await service.practice(7, "Danes je lepo.");
+
+    const correctionBody = fetchMock.mock.calls[0]?.[1]?.body;
+    if (typeof correctionBody !== "string") throw new Error("Expected correction request body");
+    const request = JSON.parse(correctionBody) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const prompt = request.messages[0]?.content ?? "";
+    expect(prompt).not.toContain("old answer");
+    expect(prompt).not.toContain("x".repeat(100));
+    expect(prompt).toContain("Zadnje vprašanje");
+    expect(prompt).not.toContain("y".repeat(800));
   });
 
   it("shows first-time correct guidance once, then suppresses correct text cards", async () => {

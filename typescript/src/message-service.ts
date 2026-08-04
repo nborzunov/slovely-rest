@@ -56,6 +56,10 @@ const correctionSchema = z.object({
   fluency_tip: fluencyTipSchema,
 });
 
+const CORRECTION_HISTORY_ITEMS = 4;
+const CORRECTION_HISTORY_ENTRY_CHARS = 500;
+const CORRECTION_PREVIOUS_ASSISTANT_CHARS = 700;
+
 export type PracticeResponse = {
   correction: PresentedCorrection | null;
   correction_display: CorrectionDisplay;
@@ -95,6 +99,12 @@ function pronounsInstruction(pronouns: string | null): string {
   return `The learner uses ${value} pronouns; apply the corresponding Slovenian gender and agreement when context refers to the learner.`;
 }
 
+function compactPromptText(value: string, maxChars: number): string {
+  const compacted = value.trim().replaceAll(/\s+/g, " ");
+  if (compacted.length <= maxChars) return compacted;
+  return `${compacted.slice(0, maxChars - 3).trimEnd()}...`;
+}
+
 function correctionPrompt(
   template: string,
   input: {
@@ -104,12 +114,22 @@ function correctionPrompt(
     history: Array<{ role: string; content: string }>;
   },
 ): string {
-  const previousAssistant = [...input.history]
-    .reverse()
-    .find((item) => item.role === "assistant")?.content;
-  const conversationHistory = input.history.length
-    ? input.history
+  let previousAssistantIndex = -1;
+  for (let index = input.history.length - 1; index >= 0; index -= 1) {
+    if (input.history[index]?.role === "assistant") {
+      previousAssistantIndex = index;
+      break;
+    }
+  }
+  const previousAssistant =
+    previousAssistantIndex >= 0 ? input.history[previousAssistantIndex]?.content : undefined;
+  const contextHistory =
+    previousAssistantIndex >= 0 ? input.history.slice(0, previousAssistantIndex) : input.history;
+  const recentHistory = contextHistory.slice(-CORRECTION_HISTORY_ITEMS);
+  const conversationHistory = recentHistory.length
+    ? recentHistory
         .map((item) => `${item.role === "assistant" ? "ASSISTANT" : "LEARNER"}: ${item.content}`)
+        .map((line) => compactPromptText(line, CORRECTION_HISTORY_ENTRY_CHARS))
         .join("\n")
     : "(no previous conversation)";
   const punctuationRules =
@@ -130,7 +150,12 @@ function correctionPrompt(
     .replaceAll("{punctuation_rules}", punctuationRules)
     .replaceAll("{stt_guard_rules}", sttRules)
     .replaceAll("{pronouns_instruction}", pronounsInstruction(input.settings.pronouns))
-    .replaceAll("{previous_assistant_message}", previousAssistant ?? "(none)")
+    .replaceAll(
+      "{previous_assistant_message}",
+      previousAssistant
+        ? compactPromptText(previousAssistant, CORRECTION_PREVIOUS_ASSISTANT_CHARS)
+        : "(none)",
+    )
     .replaceAll("{conversation_history}", conversationHistory);
 }
 

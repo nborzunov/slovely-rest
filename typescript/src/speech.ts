@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+
 import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
@@ -30,6 +32,8 @@ export class SpeechProviderError extends Error {
     this.name = "SpeechProviderError";
   }
 }
+
+export type AudioTranscoder = (audio: Uint8Array) => Promise<Uint8Array>;
 
 function audioFilename(contentType: string): string {
   if (contentType.includes("wav")) return "voice.wav";
@@ -560,14 +564,20 @@ export function createRuntimeStt(
             "configuration",
             false,
           );
+        if (fallbackName && !supported.has(fallbackName)) {
+          throw new SpeechProviderError(
+            `Unsupported runtime STT fallback provider: ${fallbackName}`,
+            "configuration",
+            false,
+          );
+        }
         const primary = createSttForModel(runtimeConfig, providerName, model, fetchImpl);
-        cached =
-          fallbackName && supported.has(fallbackName)
-            ? new ChainedStt([
-                primary,
-                createSttForModel(runtimeConfig, fallbackName, model, fetchImpl),
-              ])
-            : primary;
+        cached = fallbackName
+          ? new ChainedStt([
+              primary,
+              createSttForModel(runtimeConfig, fallbackName, model, fetchImpl),
+            ])
+          : primary;
         cachedKey = key;
       }
       return cached.transcribe(audio, contentType, signal, context);
@@ -575,14 +585,52 @@ export function createRuntimeStt(
   };
 }
 
+export async function transcodeMp3ToOggOpus(audio: Uint8Array): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const ffmpeg = spawn("ffmpeg", [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "mp3",
+      "-i",
+      "pipe:0",
+      "-c:a",
+      "libopus",
+      "-f",
+      "ogg",
+      "pipe:1",
+    ]);
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    ffmpeg.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    ffmpeg.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    ffmpeg.on("error", (error) => reject(error));
+    ffmpeg.on("close", (code) => {
+      if (code === 0) {
+        resolve(new Uint8Array(Buffer.concat(stdout)));
+        return;
+      }
+      reject(
+        new SpeechProviderError(
+          `ffmpeg TTS transcode failed${stderr.length ? `: ${Buffer.concat(stderr).toString("utf8").slice(0, 500)}` : ""}`,
+          "ffmpeg",
+          false,
+        ),
+      );
+    });
+    ffmpeg.stdin.end(audio);
+  });
+}
+
 export async function synthesizeSlovenian(
   config: RestConfig,
   text: string,
   speed: number,
   fetchImpl: typeof fetch = fetch,
+  transcode: AudioTranscoder = transcodeMp3ToOggOpus,
 ): Promise<Uint8Array> {
   const model = withProviderPrefix(config.speech.ttsModel, "openai");
-  // ponytail: OpenRouter docs list mp3/pcm; opus is OpenAI-compatible and needed for Telegram voice bubbles.
   const response = await fetchImpl(`${config.openrouter.baseUrl}/audio/speech`, {
     method: "POST",
     headers: {
@@ -594,11 +642,18 @@ export async function synthesizeSlovenian(
       voice: config.speech.ttsVoice,
       input: text,
       speed,
-      response_format: "opus",
+      response_format: "mp3",
     }),
     signal: AbortSignal.timeout(config.speech.ttsTimeoutMs),
   });
-  if (!response.ok)
-    throw new SpeechProviderError(`OpenRouter TTS returned ${response.status}`, "openrouter");
-  return new Uint8Array(await response.arrayBuffer());
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new SpeechProviderError(
+      `OpenRouter TTS returned ${response.status}${detail ? `: ${detail.slice(0, 500)}` : ""}`,
+      "openrouter",
+      response.status === 408 || response.status === 429 || response.status >= 500,
+      detail,
+    );
+  }
+  return transcode(new Uint8Array(await response.arrayBuffer()));
 }

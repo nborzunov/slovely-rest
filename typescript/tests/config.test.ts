@@ -7,6 +7,7 @@ const base = {
   REST_API_TOKEN: "rest-token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  ELEVENLABS_API_KEY: "eleven-token",
 };
 
 describe("loadConfig", () => {
@@ -24,6 +25,7 @@ describe("loadConfig", () => {
     expect(config.speech.sttProvider).toBe("chain");
     expect(config.speech.sttModel).toBe("scribe_v2->fallback->google/gemini-3.1-pro-preview@high");
     expect(config.speech.ttsModel).toBe("openai/gpt-4o-mini-tts");
+    expect(config.openrouter.maxTokens).toBe(8192);
     expect(config.runtimeDefaults.tts_provider).toBe("openrouter");
   });
 
@@ -35,7 +37,11 @@ describe("loadConfig", () => {
 
   it("retains the legacy ElevenLabs credential name used by existing deployments", () => {
     expect(
-      loadConfig({ ...base, ELEVEN_API_KEY: "legacy-eleven-token" }).speech.elevenlabsApiKey,
+      loadConfig({
+        ...base,
+        ELEVENLABS_API_KEY: "",
+        ELEVEN_API_KEY: "legacy-eleven-token",
+      }).speech.elevenlabsApiKey,
     ).toBe("legacy-eleven-token");
     expect(
       loadConfig({
@@ -44,5 +50,15 @@ describe("loadConfig", () => {
         ELEVENLABS_API_KEY: "canonical-eleven-token",
       }).speech.elevenlabsApiKey,
     ).toBe("canonical-eleven-token");
+  });
+
+  it("fails fast when ElevenLabs-backed STT has no credential", () => {
+    expect(() => loadConfig({ ...base, ELEVENLABS_API_KEY: "" })).toThrow("ELEVENLABS_API_KEY");
+  });
+
+  it("caps OpenRouter completion tokens at 8192", () => {
+    expect(() => loadConfig({ ...base, OPENROUTER_MAX_TOKENS: "8193" })).toThrow(
+      "OPENROUTER_MAX_TOKENS",
+    );
   });
 });

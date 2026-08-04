@@ -27,7 +27,7 @@ const schema = z.object({
   OPENROUTER_ALLOW_FALLBACKS: bool,
   OPENROUTER_REQUIRE_ZDR: bool,
   OPENROUTER_MAX_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
-  OPENROUTER_MAX_TOKENS: z.coerce.number().int().min(1).max(4096).default(2048),
+  OPENROUTER_MAX_TOKENS: z.coerce.number().int().min(1).max(8192).default(8192),
   LLM_TIMEOUT_SECONDS: z.coerce.number().positive().default(45),
   STT_PROVIDER: z.enum(["chain", "openai", "elevenlabs", "gemini"]).default("chain"),
   STT_FALLBACK_PROVIDER: z.enum(["", "openai", "elevenlabs", "gemini"]).default(""),
@@ -68,10 +68,21 @@ const schema = z.object({
 
 export type RestConfig = ReturnType<typeof loadConfig>;
 
+function needsElevenLabs(provider: string): boolean {
+  return provider === "chain" || provider === "elevenlabs";
+}
+
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
   const value = schema.parse(environment);
   if (value.DATABASE_POOL_MIN_SIZE > value.DATABASE_POOL_MAX_SIZE) {
     throw new Error("DATABASE_POOL_MIN_SIZE cannot exceed DATABASE_POOL_MAX_SIZE");
+  }
+  if (
+    (needsElevenLabs(value.STT_PROVIDER) || needsElevenLabs(value.STT_FALLBACK_PROVIDER)) &&
+    !value.ELEVENLABS_API_KEY &&
+    !value.ELEVEN_API_KEY
+  ) {
+    throw new Error("ELEVENLABS_API_KEY is required when STT_PROVIDER uses ElevenLabs");
   }
   const serviceTokens = new Map<string, string>([[value.REST_API_TOKEN, "internal"]]);
   if (value.TELEGRAM_REST_API_TOKEN) serviceTokens.set(value.TELEGRAM_REST_API_TOKEN, "telegram");

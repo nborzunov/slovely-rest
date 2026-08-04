@@ -10,6 +10,7 @@ const config = loadConfig({
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
   OPENROUTER_MAX_RETRIES: "1",
+  ELEVENLABS_API_KEY: "eleven-token",
 }).openrouter;
 
 describe("OpenRouterGateway", () => {
@@ -31,7 +32,7 @@ describe("OpenRouterGateway", () => {
     if (typeof requestBody !== "string") throw new Error("Expected JSON request body");
     expect(JSON.parse(requestBody)).toMatchObject({
       model: config.models.conversation,
-      max_tokens: 2048,
+      max_tokens: 8192,
     });
   });
 

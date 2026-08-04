@@ -12,6 +12,7 @@ const config = loadConfig({
   REST_API_TOKEN: "token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  ELEVENLABS_API_KEY: "eleven-token",
 });
 
 function llmJson(payload: unknown) {
