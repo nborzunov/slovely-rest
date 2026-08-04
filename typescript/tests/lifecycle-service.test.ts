@@ -57,6 +57,11 @@ describe("LifecycleService", () => {
         translation: "It seems to me.",
         examples: ["Se mi zdi, da bo deževalo. (It seems it will rain.)"],
       }),
+      deliverDailyPhrases: vi.fn().mockResolvedValue({
+        status: "ok",
+        delivered: 0,
+        localDate: "2026-03-15",
+      }),
     } as unknown as PhraseService;
     const evaluate = vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 });
     const rollouts = { evaluate } as unknown as FeatureRolloutService;
@@ -81,6 +86,54 @@ describe("LifecycleService", () => {
     expect(recordAssistantTurn).toHaveBeenCalled();
     expect(markLifecyclePromptSent).toHaveBeenCalledWith(11, "day1");
     expect(evaluate).toHaveBeenCalledWith(11, "lifecycle_messaging");
+  });
+
+  it("backfills Daily Phrase delivery for same-day active learners without lifecycle packages", async () => {
+    const morning = new Date("2026-08-04T08:05:08.037Z"); // 10:05 CEST
+    const store = {
+      listLearnersForLifecycleEvaluation: vi
+        .fn()
+        .mockResolvedValue([{ userId: 705465038, telegramId: 99, uiLang: "en" }]),
+      getLifecyclePackageForLocalDate: vi.fn().mockResolvedValue(null),
+      getLifecycleState: vi.fn().mockResolvedValue({
+        day3CooldownUntil: null,
+        day7CooldownUntil: null,
+        promptsSentThisEpisode: {
+          day1: false,
+          day2: false,
+          day3: false,
+          day7: false,
+          day30: false,
+        },
+        lastPracticeAt: new Date("2026-08-03T23:30:55.276Z"),
+      }),
+      lastCompletedPracticeAt: vi.fn(),
+      recordLifecyclePackage: vi.fn(),
+    } as unknown as StorePort;
+    const deliverDailyPhrases = vi.fn().mockResolvedValue({
+      status: "ok",
+      delivered: 1,
+      localDate: "2026-08-04",
+    });
+    const service = new LifecycleService(
+      store,
+      { deliverDailyPhrases } as unknown as PhraseService,
+      {
+        evaluate: vi.fn().mockResolvedValue({ enabled: true, reason: "rollout", bucket: 100 }),
+      } as never,
+      {
+        assertCanPractice: vi.fn().mockResolvedValue(undefined),
+        premiumCard: vi.fn().mockResolvedValue({ message: "Premium", checkoutUrl: null }),
+      } as never,
+    );
+
+    await expect(service.deliverMorningOutreach(morning)).resolves.toEqual({
+      status: "ok",
+      delivered: 1,
+      localDate: "2026-08-04",
+    });
+    expect(store.recordLifecyclePackage).not.toHaveBeenCalled();
+    expect(deliverDailyPhrases).toHaveBeenCalledWith(morning);
   });
 
   it("keeps holdout learners on phrase-only packages", async () => {

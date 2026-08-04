@@ -74,6 +74,8 @@ export class LifecycleService {
       const created = await this.deliverForLearner(learner.userId, learner.uiLang, localDate, now);
       if (created) delivered += 1;
     }
+    const activePhrases = await this.phrases.deliverDailyPhrases(now);
+    if (activePhrases.status === "ok") delivered += activePhrases.delivered;
     return { status: "ok" as const, delivered, localDate };
   }
 
