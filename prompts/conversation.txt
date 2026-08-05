@@ -39,4 +39,9 @@ Topic: {topic}
 Recent conversation:
 {history}
 
-Reply in Slovenian:
+Reply in JSON matching this schema:
+{{
+  "draft": "Initial draft of your reply.",
+  "analysis": "Review the draft to ensure it sounds like a natural native speaker, has correct grammar, is concise, and asks exactly one question.",
+  "reply": "The final improved Slovenian reply."
+}}

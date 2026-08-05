@@ -7,6 +7,7 @@ const base = {
   REST_API_TOKEN: "rest-token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  OPENAI_API_KEY: "openai-token",
   ELEVENLABS_API_KEY: "eleven-token",
 };
 
@@ -24,9 +25,10 @@ describe("loadConfig", () => {
     expect(config.serviceTokens.get("rest-token")).toBe("internal");
     expect(config.speech.sttProvider).toBe("chain");
     expect(config.speech.sttModel).toBe("scribe_v2->fallback->google/gemini-3.1-pro-preview@high");
-    expect(config.speech.ttsModel).toBe("openai/gpt-4o-mini-tts");
+    expect(config.speech.ttsModel).toBe("gpt-4o-mini-tts");
     expect(config.openrouter.maxTokens).toBe(8192);
-    expect(config.runtimeDefaults.tts_provider).toBe("openrouter");
+    expect(config.runtimeDefaults.tts_provider).toBe("openai");
+    expect(config.speech.openaiApiKey).toBe("openai-token");
   });
 
   it("rejects an inverted pool range", () => {

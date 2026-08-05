@@ -56,6 +56,11 @@ function withProviderPrefix(model: string, provider: string): string {
   return model.includes("/") ? model : `${provider}/${model}`;
 }
 
+/** OpenAI audio APIs want bare ids (`gpt-4o-mini-tts`), not OpenRouter slugs. */
+function openaiAudioModel(model: string): string {
+  return model.includes("/") ? (model.split("/").pop() ?? model) : model;
+}
+
 function normalizedText(value: unknown): string {
   return typeof value === "string" ? value.trim().replaceAll(/\s+/g, " ") : "";
 }
@@ -88,25 +93,22 @@ export class OpenAiStt implements SttProvider {
     context?: SttContext,
   ): Promise<Transcription> {
     const started = performance.now();
-    const model = withProviderPrefix(this.model, "openai");
+    const model = openaiAudioModel(this.model);
     const form = new FormData();
     form.set("model", model);
     form.set("language", "sl");
     const prompt = contextualPrompt(this.config.speech, context);
     if (prompt) form.set("prompt", prompt);
     form.set("file", new Blob([audio], { type: contentType }), audioFilename(contentType));
-    const response = await this.fetchImpl(
-      `${this.config.openrouter.baseUrl}/audio/transcriptions`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${this.config.openrouter.apiKey}` },
-        body: form,
-        ...(signal ? { signal } : {}),
-      },
-    );
+    const response = await this.fetchImpl("https://api.openai.com/v1/audio/transcriptions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.speech.openaiApiKey}` },
+      body: form,
+      ...(signal ? { signal } : {}),
+    });
     if (!response.ok)
       throw new SpeechProviderError(
-        `OpenRouter STT returned ${response.status}`,
+        `OpenAI STT returned ${response.status}`,
         "openai",
         response.status === 408 || response.status === 429 || response.status >= 500,
         await response.text(),
@@ -114,7 +116,7 @@ export class OpenAiStt implements SttProvider {
     const value = z.object({ text: z.string() }).parse(await response.json());
     const text = normalizedText(value.text);
     if (!text)
-      throw new SpeechProviderError("OpenRouter STT returned empty text", "openai", true, value);
+      throw new SpeechProviderError("OpenAI STT returned empty text", "openai", true, value);
     return {
       text,
       provider: "openai",
@@ -630,11 +632,11 @@ export async function synthesizeSlovenian(
   fetchImpl: typeof fetch = fetch,
   transcode: AudioTranscoder = transcodeMp3ToOggOpus,
 ): Promise<Uint8Array> {
-  const model = withProviderPrefix(config.speech.ttsModel, "openai");
-  const response = await fetchImpl(`${config.openrouter.baseUrl}/audio/speech`, {
+  const model = openaiAudioModel(config.speech.ttsModel);
+  const response = await fetchImpl("https://api.openai.com/v1/audio/speech", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${config.openrouter.apiKey}`,
+      Authorization: `Bearer ${config.speech.openaiApiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -649,8 +651,8 @@ export async function synthesizeSlovenian(
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     throw new SpeechProviderError(
-      `OpenRouter TTS returned ${response.status}${detail ? `: ${detail.slice(0, 500)}` : ""}`,
-      "openrouter",
+      `OpenAI TTS returned ${response.status}${detail ? `: ${detail.slice(0, 500)}` : ""}`,
+      "openai",
       response.status === 408 || response.status === 429 || response.status >= 500,
       detail,
     );

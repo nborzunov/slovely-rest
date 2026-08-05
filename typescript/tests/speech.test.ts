@@ -27,24 +27,25 @@ describe("direct audio providers", () => {
     });
   });
 
-  it("preserves the audio format in OpenRouter STT multipart uploads", async () => {
+  it("preserves the audio format in OpenAI STT multipart uploads", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ text: "Danes" }));
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      OPENAI_API_KEY: "openai-token",
       ELEVENLABS_API_KEY: "eleven-token",
       STT_PROVIDER: "openai",
       STT_MODEL: "whisper-1",
     });
     const provider = createStt(config, fetchMock);
     await provider.transcribe(new Uint8Array([1, 2, 3]), "audio/wav");
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/audio/transcriptions");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.openai.com/v1/audio/transcriptions");
     const body = fetchMock.mock.calls[0]?.[1]?.body;
     expect(body).toBeInstanceOf(FormData);
     expect((body as FormData).get("file")).toMatchObject({ name: "voice.wav", type: "audio/wav" });
-    expect((body as FormData).get("model")).toBe("openai/whisper-1");
+    expect((body as FormData).get("model")).toBe("whisper-1");
   });
 
   it("keeps a confident ElevenLabs Scribe v2 result", async () => {
@@ -144,6 +145,7 @@ describe("direct audio providers", () => {
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+  OPENAI_API_KEY: "openai-token",
       ELEVENLABS_API_KEY: "eleven-token",
     });
     const provider = createSttForModel(
@@ -171,12 +173,13 @@ describe("direct audio providers", () => {
     expect(request.response_format?.type).toBe("json_schema");
   });
 
-  it("sends Slovenian TTS through OpenRouter and transcodes for Telegram voice", async () => {
+  it("sends Slovenian TTS through OpenAI and transcodes for Telegram voice", async () => {
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      OPENAI_API_KEY: "openai-token",
       ELEVENLABS_API_KEY: "eleven-token",
     });
     const fetchMock = vi
@@ -192,18 +195,22 @@ describe("direct audio providers", () => {
     expect(JSON.parse(body)).toMatchObject({
       input: "Živjo",
       speed: 0.9,
-      model: "openai/gpt-4o-mini-tts",
+      model: "gpt-4o-mini-tts",
       response_format: "mp3",
     });
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/audio/speech");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.openai.com/v1/audio/speech");
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
+      Authorization: "Bearer openai-token",
+    });
   });
 
-  it("includes OpenRouter TTS rejection details", async () => {
+  it("includes OpenAI TTS rejection details", async () => {
     const config = loadConfig({
       DATABASE_URL: "postgresql://localhost/slovely",
       REST_API_TOKEN: "token",
       JWT_SECRET: "0123456789abcdef",
       OPENROUTER_API_KEY: "openrouter-token",
+      OPENAI_API_KEY: "openai-token",
       ELEVENLABS_API_KEY: "eleven-token",
     });
     const fetchMock = vi
@@ -216,5 +223,25 @@ describe("direct audio providers", () => {
       name: "SpeechProviderError",
       retryable: false,
     });
+  });
+
+  it("strips OpenRouter-style openai/ prefixes for direct OpenAI TTS", async () => {
+    const config = loadConfig({
+      DATABASE_URL: "postgresql://localhost/slovely",
+      REST_API_TOKEN: "token",
+      JWT_SECRET: "0123456789abcdef",
+      OPENROUTER_API_KEY: "openrouter-token",
+      OPENAI_API_KEY: "openai-token",
+      ELEVENLABS_API_KEY: "eleven-token",
+      TTS_MODEL: "openai/gpt-4o-mini-tts",
+    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(new Uint8Array([1])));
+    const transcode = vi.fn().mockResolvedValue(new Uint8Array([2]));
+    await synthesizeSlovenian(config, "Živjo", 1, fetchMock, transcode);
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    if (typeof body !== "string") throw new Error("Expected JSON request");
+    expect(JSON.parse(body).model).toBe("gpt-4o-mini-tts");
   });
 });

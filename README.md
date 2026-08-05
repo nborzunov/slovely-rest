@@ -23,9 +23,9 @@ All `/v1/*` routes require `Authorization: Bearer $REST_API_TOKEN`.
 
 ## Text generation
 
-All conversation, correction, phrase-generation, evaluation, OpenAI/Gemini STT, and TTS requests use OpenRouter. Set `OPENROUTER_API_KEY` and `JWT_SECRET` (a random value of at least 16 characters). Safe model, provider, retry, and privacy defaults live in `.env.defaults`; environment variables override them. Prompt and response logging is disabled by default.
+All conversation, correction, phrase-generation, and evaluation text requests use OpenRouter. OpenAI audio (TTS and OpenAI STT) calls `api.openai.com` directly. Set `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, and `JWT_SECRET` (a random value of at least 16 characters). Safe model, provider, retry, and privacy defaults live in `.env.defaults`; environment variables override them. Prompt and response logging is disabled by default.
 
-The default production STT chain still needs an ElevenLabs key (`ELEVEN_API_KEY`, retained for compatibility, or `ELEVENLABS_API_KEY`) for Scribe v2. Gemini fallback and TTS go through OpenRouter.
+The default production STT chain still needs an ElevenLabs key (`ELEVEN_API_KEY`, retained for compatibility, or `ELEVENLABS_API_KEY`) for Scribe v2. Gemini STT fallback goes through OpenRouter; TTS uses OpenAI directly.
 
 ## Speech-to-text (STT)
 
@@ -36,8 +36,8 @@ Default STT is the restored quality-routed chain: **ElevenLabs Scribe v2 first**
 | `STT_PROVIDER` | `chain` | `chain`, `openai`, `elevenlabs`, or `gemini` |
 | `STT_MODEL` | `scribe_v2->fallback->google/gemini-3.1-pro-preview@high` | Speech transcription model or chain |
 | `STT_PROMPT` | built-in prompt | Prompt used to guide transcription |
-| `TTS_PROVIDER` | `openrouter` | Speech synthesis via OpenRouter |
-| `TTS_MODEL` | `openai/gpt-4o-mini-tts` | OpenRouter TTS model id |
+| `TTS_PROVIDER` | `openai` | Speech synthesis via OpenAI |
+| `TTS_MODEL` | `gpt-4o-mini-tts` | OpenAI TTS model id |
 
 The admin STT evaluator runs selected models against `eval/stt_samples`, stores every transcription and raw provider response, and calculates WER, CER, semantic score, and latency. Retesting one result does not run the whole corpus.
 

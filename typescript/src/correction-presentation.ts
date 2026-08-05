@@ -5,6 +5,7 @@ export type PresentedCorrection = components["schemas"]["CorrectionResult"] & {
   mistakes: NonNullable<components["schemas"]["CorrectionResult"]["mistakes"]>;
   fluency_tip: components["schemas"]["FluencyTip"] | null;
   show_repeat_tip: boolean;
+  score?: number | undefined;
 };
 
 /** Triangular cadence: 1, 3, 6, 10, 15, … */

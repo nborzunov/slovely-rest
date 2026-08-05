@@ -40,9 +40,17 @@ const fluencyTipSchema = z
   .nullable()
   .optional();
 
+const conversationSchema = z.object({
+  draft: z.string(),
+  analysis: z.string(),
+  reply: z.string(),
+});
+
 const correctionSchema = z.object({
+  analysis: z.string(),
   original: z.string(),
   corrected: z.string(),
+  score: z.number().min(1).max(10).optional(),
   mistakes: z.array(
     z.object({
       span: z.string(),
@@ -259,10 +267,13 @@ function normalizeCorrection(
   value: z.infer<typeof correctionSchema> | null,
 ): z.infer<typeof correctionSchema> | null {
   if (!value) return null;
-  return reconcileCorrection({
-    ...value,
-    fluency_tip: value.fluency_tip ?? null,
-  });
+  return {
+    ...reconcileCorrection({
+      ...value,
+      fluency_tip: value.fluency_tip ?? null,
+    }),
+    analysis: value.analysis,
+  };
 }
 
 export class MessageService {
@@ -307,8 +318,7 @@ export class MessageService {
   private async presentCorrection(
     userId: number,
     raw: z.infer<typeof correctionSchema>,
-    settings: Awaited<ReturnType<StorePort["getSettings"]>>,
-    inputSource: "text" | "voice",
+    settings: Awaited<ReturnType<StorePort["getSettings"]>>
   ): Promise<{
     correction: PresentedCorrection | null;
     correctionDisplay: CorrectionDisplay;
@@ -329,21 +339,17 @@ export class MessageService {
     if (!hasMistakes && !hasFluencyTip) {
       if (!settings.correctGuidanceShown) {
         guidancePatch.correctGuidanceShown = true;
-        return {
-          correction: {
-            original: raw.original,
-            corrected: raw.corrected,
-            mistakes: [],
-            fluency_tip: null,
-            show_repeat_tip: false,
-          },
-          correctionDisplay: "card",
-          guidancePatch,
-        };
       }
       return {
-        correction: null,
-        correctionDisplay: inputSource === "voice" ? "transcription" : "none",
+        correction: {
+          original: raw.original,
+          corrected: raw.corrected,
+          score: raw.score,
+          mistakes: [],
+          fluency_tip: null,
+          show_repeat_tip: false,
+        },
+        correctionDisplay: "card",
         guidancePatch,
       };
     }
@@ -396,6 +402,7 @@ export class MessageService {
       correction: {
         original: raw.original,
         corrected: raw.corrected,
+        score: raw.score,
         mistakes: presentedMistakes,
         fluency_tip: presentedFluency,
         show_repeat_tip: showRepeatTip,
@@ -465,7 +472,7 @@ export class MessageService {
         .then((value) => ({ value, error: null as unknown }))
         .catch((error: unknown) => ({ value: null, error })),
       this.llm
-        .generate<string>({
+        .generate({
           purpose: "conversation",
           messages: [
             {
@@ -478,8 +485,9 @@ export class MessageService {
             })),
             { role: "user", content: text },
           ],
+          schema: conversationSchema,
         })
-        .then((value) => ({ value, error: null as unknown }))
+        .then((res) => ({ value: { ...res, value: res.value.reply }, error: null as unknown }))
         .catch((error: unknown) => ({ value: null, error })),
     ]);
     const rawCorrection = normalizeCorrection(correctionResult.value?.value ?? null);
@@ -544,7 +552,7 @@ export class MessageService {
       correctionDisplay = "unavailable";
       presented = null;
     } else {
-      const result = await this.presentCorrection(userId, rawCorrection, settings, inputSource);
+      const result = await this.presentCorrection(userId, rawCorrection, settings);
       presented = result.correction;
       correctionDisplay = result.correctionDisplay;
       Object.assign(settingsPatch, result.guidancePatch);

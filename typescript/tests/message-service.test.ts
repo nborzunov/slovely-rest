@@ -37,6 +37,7 @@ function testConfig() {
     REST_API_TOKEN: "token",
     JWT_SECRET: "0123456789abcdef",
     OPENROUTER_API_KEY: "openrouter-token",
+  OPENAI_API_KEY: "openai-token",
     OPENROUTER_MAX_RETRIES: "1",
     ELEVENLABS_API_KEY: "eleven-token",
   });

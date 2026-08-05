@@ -18,6 +18,7 @@ const schema = z.object({
   DATABASE_POOL_MAX_SIZE: z.coerce.number().int().min(1).default(10),
   OPENROUTER_BASE_URL: z.string().url().default("https://openrouter.ai/api/v1"),
   OPENROUTER_API_KEY: z.string().min(1),
+  OPENAI_API_KEY: z.string().min(1),
   OPENROUTER_MODEL: z.string().min(1).default("google/gemini-3-flash-preview"),
   OPENROUTER_CONVERSATION_MODEL: z.string().min(1).default("google/gemini-3-flash-preview"),
   OPENROUTER_CORRECTION_MODEL: z.string().min(1).default("google/gemini-3.1-pro-preview"),
@@ -35,7 +36,7 @@ const schema = z.object({
   STT_TIMEOUT_SECONDS: z.coerce.number().positive().default(45),
   ELEVEN_API_KEY: z.string().default(""),
   ELEVENLABS_API_KEY: z.string().default(""),
-  TTS_MODEL: z.string().default("openai/gpt-4o-mini-tts"),
+  TTS_MODEL: z.string().default("gpt-4o-mini-tts"),
   TTS_VOICE: z.string().default("onyx"),
   TTS_TIMEOUT_SECONDS: z.coerce.number().positive().default(30),
   TELEGRAM_BOT_TOKEN: z.string().default(""),
@@ -63,7 +64,7 @@ const schema = z.object({
   STT_PROMPT: z
     .string()
     .default("Slovenian language learner practice. Transcribe spoken Slovenian accurately."),
-  TTS_PROVIDER: z.string().default("openrouter"),
+  TTS_PROVIDER: z.string().default("openai"),
 });
 
 export type RestConfig = ReturnType<typeof loadConfig>;
@@ -123,6 +124,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env) {
       sttModel: value.STT_MODEL,
       sttTimeoutMs: value.STT_TIMEOUT_SECONDS * 1000,
       elevenlabsApiKey: value.ELEVENLABS_API_KEY || value.ELEVEN_API_KEY,
+      openaiApiKey: value.OPENAI_API_KEY,
       sttPrompt: value.STT_PROMPT,
       ttsModel: value.TTS_MODEL,
       ttsVoice: value.TTS_VOICE,

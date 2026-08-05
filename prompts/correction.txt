@@ -17,6 +17,8 @@ Rules:
 - Mistake types: case, agreement, word_choice, aspect, verb_form, preposition, calque, spelling, word_order, phrasing, conversation_flow, register, punctuation, other.
 - Every mistake MUST include a stable Correction Pattern identifier in "pattern": a precise reusable rule such as "case.locative_after_v_location", "case.genitive_after_brez", "agreement.past_participle_with_feminine_speaker", "word_order.clitic_in_second_position", or "aspect.completed_action_requires_perfective". Do not use a bare type like "case" alone. Reuse the same pattern id when the underlying rule repeats across different sentences.
 
+- Grade the learner's message on a scale of 1 to 10 for overall quality (10 = perfect grammar and naturalness, 8-9 = minor issues, <8 = critical issues or highly unnatural). Include this as "score".
+
 Fluency tip rules (separate from mistakes):
 - A fluency tip is NOT a mistake. Do not put fluency tips in the mistakes array.
 - Return at most one fluency_tip. If none is useful, set fluency_tip to null.
@@ -42,8 +44,10 @@ Recent conversation history (oldest to newest):
 
 Return JSON matching this schema:
 {{
+  "analysis": "Review the learner's message for grammar, naturalness, and meaning before listing mistakes.",
   "original": "string",
   "corrected": "string",
+  "score": number,
   "mistakes": [
     {{
       "span": "original substring",
@@ -59,8 +63,10 @@ Return JSON matching this schema:
 
 Or, when a useful fluency tip exists:
 {{
+  "analysis": "Review the learner's message for grammar, naturalness, and meaning.",
   "original": "string",
   "corrected": "string",
+  "score": number,
   "mistakes": [],
   "fluency_tip": {{
     "span": "learner wording",

@@ -17,6 +17,7 @@ export type FluencyTip = {
 export type CorrectionPayload = {
   original: string;
   corrected: string;
+  score?: number | undefined;
   mistakes: CorrectionMistake[];
   fluency_tip: FluencyTip | null;
 };

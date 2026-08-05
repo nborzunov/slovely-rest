@@ -15,6 +15,7 @@ const config = loadConfig({
   REST_API_TOKEN: "token",
   JWT_SECRET: "0123456789abcdef",
   OPENROUTER_API_KEY: "openrouter-token",
+  OPENAI_API_KEY: "openai-token",
   ELEVENLABS_API_KEY: "eleven-token",
   SUBSCRIPTION_CHECKOUT_FALLBACK_URL: "https://checkout.test",
 });
