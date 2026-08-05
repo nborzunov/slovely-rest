@@ -364,6 +364,7 @@ export class MessageService {
           recorded.occurrenceCount,
           mistake.explanation,
           recorded.firstExplanation,
+          mistake.type === "spelling" || mistake.type === "word_choice"
         ),
       });
     }

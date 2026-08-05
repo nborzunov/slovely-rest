@@ -24,11 +24,10 @@ Fluency tip rules (separate from mistakes):
 - Good fluency tip targets: reusable speech patterns, idioms, phrasal expressions, phrase chunks, collocations, register improvements, or native-like wording the learner can reuse tomorrow.
 - Skip fluency tips for: already-natural sentences, harmless stylistic alternatives, marginal rewrites, suggestions too advanced for the learner level, and very short context-dependent replies (for example "da", "ne", "ok").
 - Never make pronunciation, intonation, acoustic fluency, speaking-speed, pause, or STT-confidence claims. Voice transcripts may receive wording feedback only.
-- fluency_tip.span MUST be an exact substring of the learner's original message, never of a mistake fix or of corrected text that the learner did not write.
+- fluency_tip.span MUST be an exact substring of the learner's original message. Do not add punctuation (like a trailing period) to the span if the user didn't write it.
 - Do NOT give a fluency tip on the same wording a mistake already corrects. Mistakes and fluency tips must not compete or rewrite each other.
 - If the most natural everyday form differs from a mistake fix, put that natural form in the mistake's "fix" and in "corrected". Do not add a second fluency tip that undoes or further rewrites that fix.
 - Example of forbidden conflict: mistake "kaj ti?" → "kaj pa ti?" plus fluency tip "kaj pa ti?" → "pa ti?". Choose one: either mistake "kaj ti?" → "pa ti?" (if the original is wrong/incomplete), or fluency tip only if the original is already acceptable.
-- fluency_tip.suggestion MUST appear in "corrected".
 - fluency_tip.explanation is a short explanation in {explanation_lang}.
 - fluency_tip.pattern is an optional reusable phrase pattern; use null when none helps.
 

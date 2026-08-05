@@ -31,19 +31,29 @@ export function patternKeyFor(
   kind: "mistake" | "fluency",
   input: { pattern?: string | null | undefined; type?: string; span: string },
 ): string {
+  // Always separate spelling and word choice by the exact word (text matching)
+  if (kind === "mistake" && (input.type === "spelling" || input.type === "word_choice")) {
+    return `${input.type}.${input.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
+  }
+
   const explicit = input.pattern?.trim();
   if (explicit) return explicit;
+  
   if (kind === "fluency") {
     return `fluency.${input.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
   }
-  return `${input.type ?? "other"}.${input.span.trim().toLowerCase().replace(/\s+/g, "_")}`;
+  
+  // Group broadly by error type instead of text matching
+  return input.type ?? "other";
 }
 
 export function presentExplanation(
   occurrence: number,
   liveExplanation: string,
   storedFirstExplanation: string | null,
+  alwaysShow: boolean = false,
 ): string {
+  if (alwaysShow) return liveExplanation;
   if (!isSpacedExplanationOccurrence(occurrence)) return "";
   if (occurrence === 1) return liveExplanation;
   const source = storedFirstExplanation?.trim() || liveExplanation;
