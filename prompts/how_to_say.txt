@@ -6,10 +6,19 @@ The learner asked how to say the following in Slovenian:
 Learner level: {level}
 Write the translation/explanation in {language_name} (interface language code: {ui_lang}).
 
-Choose one natural, commonly used Slovenian expression that best matches the learner's intent at their level.
-Prefer a short reusable phrase over a long explanation.
+If there is more than one common way to say it (with slight nuances), provide up to 3 options and briefly explain the difference in the "comparison" field.
+Prefer short reusable phrases over long explanations.
 Do not invent rare or outdated wording.
 
-Respond ONLY with a JSON object containing the Slovenian phrase, a brief translation/explanation in the interface language, and an array of exactly 1 (NO MORE, NO LESS) useful Slovenian example sentence (with a translation in the interface language in parentheses).
+Respond ONLY with a JSON object containing the options.
 Format:
-{"phrase": "the phrase in slovenian", "translation": "translation in interface language", "examples": ["Example in Slovenian (translation in interface language)"]}
+{
+  "options": [
+    {
+      "phrase": "the phrase in slovenian",
+      "translation": "translation in interface language",
+      "examples": ["Example in Slovenian (translation in interface language)"],
+      "comparison": "when to use this vs the others (optional, keep very short)"
+    }
+  ]
+}

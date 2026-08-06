@@ -5,14 +5,23 @@ import { z } from "zod";
 
 import type { RestConfig } from "./config.js";
 import { OpenRouterGateway, type LlmResult } from "./openrouter.js";
-import { formatDailyPhraseCard, localDateInLjubljana } from "./phrase-service.js";
+import { localDateInLjubljana } from "./phrase-service.js";
 import type { StorePort } from "./store.js";
 
 const howToSaySchema = z.object({
-  phrase: z.string().min(1),
-  translation: z.string(),
-  examples: z.array(z.string()).length(1),
+  options: z.array(
+    z.object({
+      phrase: z.string().min(1),
+      translation: z.string(),
+      examples: z.array(z.string()).length(1),
+      comparison: z.string().optional(),
+    }),
+  ).min(1).max(3),
 });
+
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
 
 type Telemetry = (result: LlmResult<unknown>) => Promise<void>;
 
@@ -24,9 +33,12 @@ const LANGUAGE_NAMES: Record<string, string> = {
 
 export type HowToSayResponse = {
   query: string;
-  phrase_text: string;
-  translation: string;
-  examples: string[];
+  options: {
+    phrase_text: string;
+    translation: string;
+    examples: string[];
+    comparison?: string;
+  }[];
   card_html: string;
 };
 
@@ -74,24 +86,44 @@ export class HowToSayService {
       });
       await this.telemetry(generated);
 
+      const primary = generated.value.options[0];
+      if (!primary) {
+        throw new Error("No options returned from LLM");
+      }
       await this.store.recordLearnerPhrase({
         userId,
-        phraseText: generated.value.phrase,
-        translation: generated.value.translation,
-        examples: generated.value.examples,
+        phraseText: primary.phrase,
+        translation: primary.translation,
+        examples: primary.examples,
         localDate: localDateInLjubljana(now),
         source: "how_to_say",
         query: cleaned,
       });
 
-      const card_html = formatDailyPhraseCard({
-        phraseText: generated.value.phrase,
-        translation: generated.value.translation,
-        examples: generated.value.examples,
-        includeTip: false,
-        uiLang: settings.uiLang,
-        variant: "how_to_say",
-      });
+      const headings: Record<string, string> = { en: "How to say", sl: "Kako reči", ru: "Как сказать" };
+      const heading = headings[settings.uiLang] ?? headings.en;
+
+      const lines = [`💬 <b>${heading}</b>`, ""];
+      for (const opt of generated.value.options) {
+        lines.push(`<i>${escapeHtml(opt.phrase)}</i>`);
+        if (opt.translation) lines.push(`🇬🇧 ${escapeHtml(opt.translation)}`);
+        if (opt.comparison) lines.push(`💡 <i>${escapeHtml(opt.comparison)}</i>`);
+        
+        const example = opt.examples[0];
+        if (example) {
+          const match = /^(.*)\(([^()]*)\)$/.exec(example);
+          if (match) {
+            lines.push(
+              `🔹 <b>${escapeHtml(match[1]?.trim() ?? "")}</b>`,
+              `<blockquote><i>${escapeHtml(match[2]?.trim() ?? "")}</i></blockquote>`,
+            );
+          } else {
+            lines.push(`🔹 <i>${escapeHtml(example)}</i>`);
+          }
+        }
+        lines.push("");
+      }
+      const card_html = lines.join("\n").trim();
 
       await this.store.recordOperationAttempt({
         userId,
@@ -99,16 +131,19 @@ export class HowToSayService {
         status: "success",
         details: {
           query: cleaned,
-          phrase_text: generated.value.phrase,
-          translation: generated.value.translation,
+          phrase_text: primary.phrase,
+          translation: primary.translation,
         },
       });
 
       return {
         query: cleaned,
-        phrase_text: generated.value.phrase,
-        translation: generated.value.translation,
-        examples: generated.value.examples,
+        options: generated.value.options.map((opt) => ({
+          phrase_text: opt.phrase,
+          translation: opt.translation,
+          examples: opt.examples,
+          ...(opt.comparison !== undefined ? { comparison: opt.comparison } : {}),
+        })),
         card_html,
       };
     } catch (error) {
