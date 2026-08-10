@@ -262,7 +262,7 @@ export function isDailyPhraseWindow(now: Date): boolean {
       hourCycle: "h23",
     }).format(now),
   );
-  return hour === 10;
+  return hour === 8;
 }
 
 const DAILY_HEADINGS: Record<string, string> = {
