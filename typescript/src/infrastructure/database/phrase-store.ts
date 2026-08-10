@@ -207,6 +207,11 @@ export class PhraseStore extends BaseStore {
        LEFT JOIN user_settings us ON us.user_id = ldp.user_id
        WHERE ldp.telegram_delivered = FALSE
          AND ldp.source = 'daily'
+         AND NOT EXISTS (
+           SELECT 1 FROM lifecycle_outreach_packages lop
+           WHERE lop.user_id = ldp.user_id
+             AND lop.local_date = ldp.local_date
+         )
        ORDER BY ldp.id`,
     );
     return result.rows.map((row) => ({
